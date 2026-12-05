@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { test, expect } from "@playwright/test";
-import { account, expectToast } from "./helpers.mjs";
+import { account, closeAction, expectToast, invitation, visit } from "./helpers.mjs";
 import { authenticatedRpc, sessionToken } from "./rpc.mjs";
 
 async function rpc(person, name, args) {
@@ -18,11 +18,10 @@ async function createCircle(person, family, name) {
 }
 
 async function joinCircle(owner, circle, invitee, family) {
-  const [{ token }] = await rpc(owner, "create_invitation", {
-    p_kind: "circle",
-    p_scope_id: circle,
-    p_email: invitee.email,
-  });
+  await visit(owner.page, `/app/circles/${circle}`);
+  const link = await invitation(owner.page, invitee.email, "circle");
+  const token = new URLSearchParams(new URL(link).hash.slice(1)).get("token");
+  await closeAction(owner.page, "Invite a family");
   await rpc(invitee, "accept_invitation", {
     p_kind: "circle",
     p_token: token,

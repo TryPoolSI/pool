@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
+import { invitationFixtures } from "./invitation-fixtures.mjs";
 import { hoursFrom, upcomingRideStart } from "./auth-test-dates.mjs";
 const ok = async (db,name,args) => { const r=await db.rpc(name,args); assert.ifError(r.error); return r.data; };
 const denied = async (db,name,args,code) => { const r=await db.rpc(name,args); assert.ok(r.error,`${name} must deny`); if(code) assert.equal(r.error.code,code,`${name}: ${r.error.message}`); };
-export async function setup(status) {
+export async function setup(status, { legacyInvitations = false } = {}) {
   assert.equal(status.API_URL,"http://127.0.0.1:55321");
   const options={auth:{persistSession:false,autoRefreshToken:false}};
   const client=()=>createClient(status.API_URL,status.PUBLISHABLE_KEY||status.ANON_KEY,options);
   const admin=createClient(status.API_URL,status.SERVICE_ROLE_KEY,options);
+  // Staged upgrade fixtures start on schemas that predate email delivery.
+  const invite = legacyInvitations
+    ? async (actor, kind, scopeId, email) =>
+        (await ok(actor.db, "create_invitation", {
+          p_kind: kind, p_scope_id: scopeId, p_email: email,
+        }))[0]
+    : invitationFixtures(status).invite;
   async function user(label, ownsFamily = true) {
     const email=`r6-${label}-${crypto.randomUUID()}@example.test`,password=`Pool-${crypto.randomUUID()}!`;
     const created=await admin.auth.admin.createUser({email,password,email_confirm:true});assert.ifError(created.error);
@@ -25,11 +33,11 @@ export async function setup(status) {
   ]);
   const circle=await ok(a.db,"create_circle",{p_family_id:a.family,p_name:"R6 handoffs"});
   for (const person of [b,d]) {
-    const inv=(await ok(a.db,"create_invitation",{p_kind:"circle",p_scope_id:circle,p_email:person.email}))[0];
+    const inv=await invite(a, "circle", circle, person.email);
     await ok(person.db,"accept_invitation",{p_kind:"circle",p_token:inv.token,p_family_id:person.family,p_display_name:`R6 ${person===b?"guardian-b":"driver"}`});
   }
   for (const [owner, guardian] of [[b,bGuardian],[d,driverGuardian]]) {
-    const inv=(await ok(owner.db,"create_invitation",{p_kind:"guardian",p_scope_id:owner.family,p_email:guardian.email}))[0];
+    const inv=await invite(owner, "guardian", owner.family, guardian.email);
     await ok(guardian.db,"accept_invitation",{p_kind:"guardian",p_token:inv.token,p_display_name:"R6 extra"});
   }
   const children=[];
@@ -66,12 +74,12 @@ export async function setup(status) {
     if(ride.two) await ok(consenter.db,"consent_for_own_children",{...ride.reply,p_family_id:b.family,p_child_ids:[children[1]]});
     return ride;
   }
-  return {a,b,d,out,bGuardian,driverGuardian,children,car,circle,planned,proposed,confirmed,anon:client()};
+  return {a,b,d,out,bGuardian,driverGuardian,children,car,circle,planned,proposed,confirmed,invite,anon:client()};
 }
 const designation=(r,child,recipient,version=0)=>({p_ride_id:r.ride,p_child_id:child,p_recipient_id:recipient,p_revision:r.revision,p_version:version});
 const command=(r,child,version)=>({p_request_id:crypto.randomUUID(),p_ride_id:r.ride,p_child_id:child,p_revision:r.revision,p_version:version});
 export async function handoffUpgradeIdentity(status) {
-  const f=await setup(status),r=await f.confirmed();
+  const f=await setup(status, { legacyInvitations: true }),r=await f.confirmed();
   return async()=>{
     assert.equal((await ok(f.a.db,"driver_status",{p_ride_id:r.ride}))[0].coverage,"confirmed");
     assert.deepEqual((await f.a.db.from("ride_trips").select("*").eq("ride_id",r.ride)).data,[]);
@@ -88,7 +96,7 @@ export async function handoffUpgradeIdentity(status) {
   };
 }
 export async function handoffPermissionTests(status,sql) {
-  const {a,b,d,out,bGuardian,driverGuardian,children:[ca,cb],circle,car,planned,confirmed,anon}=await setup(status);
+  const {a,b,d,out,bGuardian,driverGuardian,children:[ca,cb],circle,car,planned,confirmed,invite,anon}=await setup(status);
   const pendingReceipts = async (db) => (await ok(db,"pending_handoff_receipts",{})).map(({ride_id}) => ride_id);
   await denied(anon,"pending_handoff_receipts",{});
   const r=await confirmed();
@@ -284,7 +292,7 @@ export async function handoffPermissionTests(status,sql) {
   assert.equal(sql(`select count(*) from public.ride_trips where ride_id='${missing.ride}'`),"0");
   await ok(d.db,"withdraw_driver",missing.reply);
   async function restoreGuardian() {
-    const inv=(await ok(b.db,"create_invitation",{p_kind:"guardian",p_scope_id:b.family,p_email:bGuardian.email}))[0];
+    const inv=await invite(b, "guardian", b.family, bGuardian.email);
     await ok(bGuardian.db,"accept_invitation",{p_kind:"guardian",p_token:inv.token,p_display_name:"R6 extra"});
   }
   await restoreGuardian();

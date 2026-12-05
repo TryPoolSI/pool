@@ -2,8 +2,10 @@ import {
   visit,
   refresh,
   openAction,
+  closeAction,
   account,
   family,
+  inboxMessageIds,
   invitation,
   openAndCheck,
   joinInvitation,
@@ -35,7 +37,7 @@ async function createCircle(page, name) {
   return page.url();
 }
 
-test("two real families and a guardian use manual invitations, explicit acceptance, persisted rosters and removal", async ({
+test("two families and a guardian use emailed invitations, explicit acceptance, persisted rosters and removal", async ({
   browser,
 }) => {
   const owner = await account(browser, "owner");
@@ -54,17 +56,20 @@ test("two real families and a guardian use manual invitations, explicit acceptan
     );
     const circleUrl = await createCircle(owner.page, "Morning browser circle");
     const circleLink = await invitation(owner.page, other.email, "circle");
-    await owner.context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await owner.page
-      .getByRole("button", { name: "Copy invitation link", exact: true })
-      .click();
-    await expect(
-      owner.page.getByRole("button", { name: "Copied", exact: true }),
-    ).toBeVisible();
-    expect(
-      (await owner.page.evaluate(() => navigator.clipboard.readText())) ===
-        circleLink,
-    ).toBe(true);
+    const delivered = await inboxMessageIds(other.email);
+    const inviteDialog = await openAction(owner.page, "Invite a family");
+    await inviteDialog.getByRole("button", { name: "Invite someone else" }).click();
+    await inviteDialog.getByLabel("Their email").fill(other.email.toUpperCase());
+    await inviteDialog.getByRole("button", { name: "Send invitation" }).click();
+    await expect(inviteDialog.getByRole("status")).toHaveText(
+      `An invitation is already pending for ${other.email}.`,
+    );
+    expect(await inboxMessageIds(other.email)).toEqual(delivered);
+    await closeAction(owner.page, "Invite a family");
+    await expect(owner.page
+      .getByRole("list", { name: "Pending invitations" })
+      .getByRole("listitem")
+      .filter({ hasText: other.email })).toContainText("Pending");
     await openAndCheck(guardian.page, circleLink);
     await expect(guardian.page.locator('[role="alert"]')).toContainText(
       invitationNotFound,
@@ -364,7 +369,7 @@ test("Profile retries a failed membership read and creates directly into My fami
   }
 });
 
-test("a copied guardian link survives sign-in and account switching", async ({
+test("an emailed guardian link survives pasting, sign-in and account switching", async ({
   browser,
 }) => {
   const owner = await account(browser, "copied-owner");
@@ -374,18 +379,10 @@ test("a copied guardian link survives sign-in and account switching", async ({
   try {
     const familyUrl = await family(
       owner.page,
-      "Copied-link family",
+      "Emailed-link family",
       "Inviting adult",
     );
     const link = await invitation(owner.page, recipient.email, "guardian");
-    await owner.context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await owner.page
-      .getByRole("button", { name: "Copy invitation link", exact: true })
-      .click();
-    const copied = await owner.page.evaluate(() =>
-      navigator.clipboard.readText(),
-    );
-    expect(copied).toBe(link);
 
     await recipient.page
       .getByRole("link", { name: "Join with an invitation link", exact: true })
@@ -403,10 +400,10 @@ test("a copied guardian link survives sign-in and account switching", async ({
     );
     await expect(joinButton(recipient.page)).toHaveCount(0);
     // A complete link is checked as soon as it is pasted.
-    await field.fill(copied);
+    await field.fill(link);
     await expect(
       recipient.page.getByRole("heading", {
-        name: "Join family: Copied-link family",
+        name: "Join family: Emailed-link family",
       }),
     ).toBeVisible();
     await expect(check).toHaveCount(0);
@@ -417,7 +414,7 @@ test("a copied guardian link survives sign-in and account switching", async ({
     await page
       .getByRole("button", { name: "Have an invitation link?" })
       .click();
-    await page.getByLabel("Invitation link").fill(copied);
+    await page.getByLabel("Invitation link").fill(link);
     await page.getByRole("button", { name: "Use invitation link" }).click();
     await expect(
       page.getByText("Sign in with the email address on your invitation."),
@@ -426,28 +423,28 @@ test("a copied guardian link survives sign-in and account switching", async ({
     await expect(page).toHaveURL(/\/app\/invitations$/);
     await expect(page.getByRole("alert")).toContainText(invitationNotFound);
     await expect(page.getByLabel("Invitation link", { exact: true })).toHaveValue(
-      copied,
+      link,
     );
     await expect(
       page.getByText(`You’re signed in as ${wrong.email}.`, { exact: false }),
     ).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: /Copied-link family/ }),
+      page.getByRole("heading", { name: /Emailed-link family/ }),
     ).toHaveCount(0);
     await expect(joinButton(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Use a different account" }).click();
     await submitSignIn(page, recipient.email);
     await expect(page).toHaveURL(/\/app\/invitations$/);
     await expect(
-      page.getByRole("heading", { name: "Join family: Copied-link family" }),
+      page.getByRole("heading", { name: "Join family: Emailed-link family" }),
     ).toBeVisible();
-    await joinInvitation(page, "Copied-link family", {
+    await joinInvitation(page, "Emailed-link family", {
       display: "Invited adult",
     });
-    await expectToast(page, "You joined Copied-link family");
+    await expectToast(page, "You joined Emailed-link family");
     await expect(page).toHaveURL(familyUrl);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Copied-link family",
+      "Emailed-link family",
     );
     await expect(
       guardians(page).getByRole("listitem").filter({ hasText: "Invited adult" }),

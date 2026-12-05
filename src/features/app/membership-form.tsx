@@ -1,10 +1,9 @@
 import { useRef, useState } from "react";
-import * as Clipboard from "expo-clipboard";
-import Constants from "expo-constants";
-import { Platform, useWindowDimensions } from "react-native";
+import { useWindowDimensions } from "react-native";
 import * as UI from "@/ui/elements";
 import { CommandForm } from "@/ui/command-form";
-import { spacing, styles } from "@/ui/styles";
+import { spacing } from "@/ui/styles";
+import { OutcomeFocus } from "./outcome-focus";
 import type { MembershipState } from "@/lib/membership";
 import { membershipAction } from "@/services/membership-actions";
 
@@ -97,17 +96,6 @@ export function ConfirmRemoval({ children }: { children: React.ReactNode }) {
   );
 }
 
-function invitationLink(kind: string, token: string) {
-  const origin =
-    Platform.OS === "web"
-      ? globalThis.location?.origin
-      : process.env.EXPO_PUBLIC_WEB_ORIGIN ||
-        Constants.expoConfig?.extra?.webOrigin;
-  return `${origin || "http://localhost:3000"}/app/invitations#kind=${kind}&token=${token}`;
-}
-
-// Creating an invitation replaces the form with its link, so the same person
-// cannot be invited twice by pressing the button again.
 export function InviteForm({
   kind,
   scopeId,
@@ -115,64 +103,42 @@ export function InviteForm({
   kind: "guardian" | "circle";
   scopeId: string;
 }) {
-  const [created, setCreated] = useState<{ email: string; link: string }>();
-  const [copied, setCopied] = useState(false);
+  const [sent, setSent] = useState<MembershipState>();
   const { width } = useWindowDimensions();
-  // Like a form's own button, these span the sheet on a phone.
-  const wide = width <= 650 ? ({ alignSelf: "stretch" } as const) : undefined;
-  if (created)
+  if (sent?.email) {
+    const message = sent.alreadyPending
+      ? sent.message
+      : `Pool emailed ${sent.email}. The invitation is pending until they accept.`;
     return (
       <UI.Box style={{ gap: spacing.lg, paddingBottom: spacing.sm }}>
-        <UI.Paragraph role="status" style={{ marginVertical: 0 }}>
-          Send this link yourself. Only {created.email} can use it, and it works
-          for 7 days.
-        </UI.Paragraph>
-        <UI.Label>
-          Invitation link
-          <UI.Field readOnly value={created.link} />
-        </UI.Label>
-        <UI.Box style={width <= 650 ? { gap: spacing.sm } : styles.actionRow}>
-          <UI.Button
-            className="primary"
-            style={wide}
-            onPress={async () => {
-              try {
-                await Clipboard.setStringAsync(created.link);
-                setCopied(true);
-              } catch {
-                setCopied(false);
-              }
-            }}
-          >
-            {copied ? "Copied" : "Copy invitation link"}
-          </UI.Button>
-          <UI.Button
-            className="quiet"
-            style={wide}
-            onPress={() => {
-              setCopied(false);
-              setCreated(undefined);
-            }}
-          >
-            Invite someone else
-          </UI.Button>
-        </UI.Box>
+        <OutcomeFocus state={{ message }}>
+          <UI.Heading3>
+            {sent.alreadyPending ? "Invitation pending" : "Invitation sent"}
+          </UI.Heading3>
+          <UI.Paragraph role="status" style={{ marginVertical: 0 }}>
+            {message}
+          </UI.Paragraph>
+        </OutcomeFocus>
+        <UI.Button
+          className="quiet"
+          style={width <= 650 ? { alignSelf: "stretch" } : undefined}
+          onPress={() => setSent(undefined)}
+        >
+          Invite someone else
+        </UI.Button>
       </UI.Box>
     );
+  }
   return (
     <CommandForm
-      action={async (values) => {
-        const result = await membershipAction(
-          {},
-          { ...values, command: "create-invitation", kind, scope_id: scopeId },
-        );
-        if (result.error || !result.token) return result;
-        setCreated({
-          email: String(values.email ?? "").trim().toLowerCase(),
-          link: invitationLink(kind, result.token),
-        });
+      action={(values) => membershipAction({}, values)}
+      fields={{ command: "create-invitation", kind, scope_id: scopeId }}
+      onResult={(result) => {
+        if (!result.error && result.email) setSent(result);
       }}
-      label="Create invitation"
+      label="Send invitation"
+      pendingLabel="Sending…"
+      after="inline"
     >
       <UI.Label>
         Their email

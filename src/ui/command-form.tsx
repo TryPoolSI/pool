@@ -1,17 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { router } from "expo-router";
-import * as Clipboard from "expo-clipboard";
-import Constants from "expo-constants";
-import { Platform } from "react-native";
-import {
-  Form,
-  Fieldset,
-  Paragraph,
-  Button,
-  Label,
-  Field,
-  Box,
-} from "./elements";
+import { Form, Fieldset, Paragraph, Button } from "./elements";
 import Link from "./link";
 import { Navigation } from "@/lib/navigation";
 import { Fields, type CommandInput } from "@/services/fields";
@@ -23,6 +12,7 @@ export function CommandForm({
   action,
   fields = {},
   label,
+  pendingLabel = "Saving…",
   children,
   creates = false,
   disabled = false,
@@ -38,6 +28,7 @@ export function CommandForm({
   action: (fields: CommandInput) => Promise<MembershipState | void>;
   fields?: CommandInput;
   label: string;
+  pendingLabel?: string;
   children?: ReactNode;
   creates?: boolean;
   disabled?: boolean;
@@ -62,8 +53,7 @@ export function CommandForm({
   const sheet = useSheet();
   const toast = useToast();
   const [state, setState] = useState<MembershipState>({}),
-    [pending, setPending] = useState(false),
-    [copied, setCopied] = useState(false);
+    [pending, setPending] = useState(false);
   const busy = useRef(false);
   const mounted = useRef(false);
   useEffect(() => {
@@ -102,7 +92,7 @@ export function CommandForm({
           : (after ??
             (creates && result.path
               ? "open"
-              : sheet && !result.token
+              : sheet
                 ? "close"
                 : "inline"));
         if (outcome !== "inline") {
@@ -132,14 +122,6 @@ export function CommandForm({
       if (mounted.current) setPending(false);
     }
   }
-  const origin =
-    Platform.OS === "web"
-      ? globalThis.location?.origin
-      : process.env.EXPO_PUBLIC_WEB_ORIGIN ||
-        Constants.expoConfig?.extra?.webOrigin;
-  const link = state.token
-    ? `${origin || "http://localhost:3000"}/app/invitations#kind=${state.kind}&token=${state.token}`
-    : "";
   return (
     <Form
       onValues={submit}
@@ -157,7 +139,7 @@ export function CommandForm({
           busy={pending}
           className={tone ?? (secondary ? "secondary" : undefined)}
         >
-          {pending ? "Saving…" : label}
+          {pending ? pendingLabel : label}
         </Button>
       </Fieldset>
       <OutcomeFocus state={state} focusTarget={focusTarget}>
@@ -174,32 +156,6 @@ export function CommandForm({
             Open it
           </Link>
         )}
-        {/* `link` is "" without an invitation; never render a bare string in a View. */}
-        {link ? (
-          <Box style={{ gap: 12 }}>
-            <Label>
-              Invitation link
-              <Field readOnly value={link} />
-            </Label>
-            <Button
-              className="primary"
-              onPress={async () => {
-                try {
-                  await Clipboard.setStringAsync(link);
-                  setCopied(true);
-                } catch {
-                  setCopied(false);
-                }
-              }}
-            >
-              {copied ? "Copied" : "Copy invitation link"}
-            </Button>
-            <Paragraph>
-              Send this link yourself. Only the email you invited can use it,
-              and it is shown once.
-            </Paragraph>
-          </Box>
-        ) : null}
       </OutcomeFocus>
     </Form>
   );

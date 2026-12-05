@@ -8,7 +8,7 @@ const state = async(f,r,db=f.a.db)=>(await ok(db,"driver_status",{p_ride_id:r.ri
 const consent=(p,family,children)=>({...p,p_family_id:family,p_child_ids:children});
 const accept=p=>({...p,p_available_seats:3,p_restraints:true});
 export async function replacementUpgradeIdentity(status) {
-  const f=await setup(status),r=await f.confirmed();
+  const f=await setup(status, { legacyInvitations: true }),r=await f.confirmed();
   const before=await state(f,r);
   return async()=>{
     const after=await state(f,r);
@@ -19,7 +19,7 @@ export async function replacementUpgradeIdentity(status) {
 }
 // Build actual R7 data under the original R7 migration, before the forward fixes.
 export async function replacementCompletedUpgradeIdentity(status) {
-  const f=await setup(status),{a,b,d,driverGuardian:g,children:[ca,cb]}=f,r=await f.confirmed();
+  const f=await setup(status, { legacyInvitations: true }),{a,b,d,driverGuardian:g,children:[ca,cb]}=f,r=await f.confirmed();
   const original=await state(f,r),car=await ok(g.db,"save_vehicle",{p_id:crypto.randomUUID(),p_label:"Upgrade candidate",p_passenger_seats:3,p_version:0,p_retire:false});
   const id=await ok(a.db,"request_replacement",{p_id:crypto.randomUUID(),p_ride_id:r.ride,p_family_id:a.family,p_revision:r.revision,p_driver_id:g.id,p_driver_family_id:d.family,p_vehicle_id:car,p_vehicle_version:1,p_mode:"optional_swap",p_original_assignment_id:original.current_assignment_id,p_original_assignment_revision:original.current_assignment_revision,p_deadline:original.starts_at});
   await ok(g.db,"decline_driver_proposal",{p_id:id,p_revision:r.revision});
@@ -206,7 +206,7 @@ export async function replacementPermissionTests(status,sql) {
   await ok(d.db,"remove_family_member",{p_family_id:d.family,p_user_id:g.id});
   assert.equal(active(membershipRide),d.id);assert.equal((await state(f,membershipRide)).proposal_status,"invalidated");
   await denied(g.db,"accept_driver_proposal",accept(membershipSwap),"PT404");
-  const invite=(await ok(d.db,"create_invitation",{p_kind:"guardian",p_scope_id:d.family,p_email:g.email}))[0];
+  const invite=await f.invite(d, "guardian", d.family, g.email);
   await ok(g.db,"accept_invitation",{p_kind:"guardian",p_token:invite.token,p_display_name:"R7 candidate"});
   const revokeSwap=await ready(membershipRide);
   await ok(a.db,"revoke_own_consent",consent(membershipRide.reply,a.family,[ca]));

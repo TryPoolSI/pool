@@ -60,41 +60,53 @@ export const InvitationList = createPanel(
       <UI.Box>
         {pending.length > 0 && (
           <UI.Heading3 style={{ marginBottom: spacing.sm }}>
-            Waiting for a reply
+            Open invitations
           </UI.Heading3>
         )}
         {pending.length > 0 && (
           <UI.Box role="list" aria-label="Pending invitations">
-            {pending.map((invitation) => (
-              <UI.Box key={invitation.id} role="listitem" style={row}>
-                <UI.Box style={{ flex: 1, gap: spacing.xs }}>
-                  <UI.Strong>{invitation.email}</UI.Strong>
-                  <UI.Box style={styles.actionRow}>
-                    <StatusBadge tone="attention">Pending</StatusBadge>
-                    <UI.Small style={{ color: colors.muted }}>
-                      Expires {shortDate(invitation.expires_at)}
-                    </UI.Small>
+            {pending.map((invitation) => {
+              const emailUnconfirmed =
+                Boolean(invitation.email_delivery_started_at) &&
+                !invitation.email_sent_at;
+              return (
+                <UI.Box key={invitation.id} role="listitem" style={row}>
+                  <UI.Box style={{ flex: 1, gap: spacing.xs }}>
+                    <UI.Strong>{invitation.email}</UI.Strong>
+                    <UI.Box style={styles.actionRow}>
+                      <StatusBadge tone="attention">
+                        {emailUnconfirmed ? "Email not confirmed" : "Pending"}
+                      </StatusBadge>
+                      <UI.Small style={{ color: colors.muted }}>
+                        Expires {shortDate(invitation.expires_at)}
+                      </UI.Small>
+                    </UI.Box>
+                    {emailUnconfirmed && (
+                      <UI.Small style={{ color: colors.muted }}>
+                        To retry, send an invitation to this email again.
+                      </UI.Small>
+                    )}
                   </UI.Box>
-                </UI.Box>
-                <ActionDialog
-                  title="Revoke invitation"
-                  triggerLabel="Revoke"
-                  tone="danger"
-                  compact
-                >
-                  <UI.Paragraph>
-                    The link you sent to {invitation.email} will stop working.
-                    You can invite them again later.
-                  </UI.Paragraph>
-                  <MembershipForm
-                    command="revoke-invitation"
-                    fields={{ invitation_id: invitation.id }}
-                    label="Revoke invitation"
+                  <ActionDialog
+                    title="Revoke invitation"
+                    triggerLabel="Revoke"
                     tone="danger"
-                  />
-                </ActionDialog>
-              </UI.Box>
-            ))}
+                    compact
+                  >
+                    <UI.Paragraph>
+                      The invitation for {invitation.email} will stop working.
+                      You can invite them again later.
+                    </UI.Paragraph>
+                    <MembershipForm
+                      command="revoke-invitation"
+                      fields={{ invitation_id: invitation.id }}
+                      label="Revoke invitation"
+                      tone="danger"
+                    />
+                  </ActionDialog>
+                </UI.Box>
+              );
+            })}
           </UI.Box>
         )}
         {earlier.length > 0 && (

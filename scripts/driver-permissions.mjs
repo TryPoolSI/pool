@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import pg from "pg";
 import { hoursFrom, upcomingRideStart } from "./auth-test-dates.mjs";
 import { createClient } from "@supabase/supabase-js";
+import { invitationFixtures } from "./invitation-fixtures.mjs";
 function fixtures(status) {
   assert.equal(status.API_URL,"http://127.0.0.1:55321");
   const options = { auth:{ persistSession:false,autoRefreshToken:false } };
@@ -36,6 +37,7 @@ export async function driverUpgradeIdentity(status) {
 }
 export async function driverPermissionTests(status,sql) {
   const {client,user}=fixtures(status);
+  const { invite } = invitationFixtures(status);
   const [a,b,d,outsider,g,spare]=await Promise.all(["a","b","driver","outsider","guardian","spare"].map(user));
   const fa=await ok(a.db,"create_family",{p_name:"Family A",p_display_name:"Guardian A"});
   const fb=await ok(b.db,"create_family",{p_name:"Family B",p_display_name:"Guardian B"});
@@ -43,12 +45,12 @@ export async function driverPermissionTests(status,sql) {
   const fout=await ok(outsider.db,"create_family",{p_name:"Outside family",p_display_name:"Outside"});
   const circle=await ok(a.db,"create_circle",{p_family_id:fa,p_name:"R5 circle"});
   for(const [person,family] of [[b,fb],[d,fd]]) {
-    const inv=(await ok(a.db,"create_invitation",{p_kind:"circle",p_scope_id:circle,p_email:person.email}))[0];
+    const inv=await invite(a, "circle", circle, person.email);
     await ok(person.db,"accept_invitation",{p_kind:"circle",p_token:inv.token,p_family_id:family,p_display_name:"Adult"});
   }
   for(const [person,family] of [[g,fb],[spare,fd]]) {
     const owner=family===fb?b:d;
-    const inv=(await ok(owner.db,"create_invitation",{p_kind:"guardian",p_scope_id:family,p_email:person.email}))[0];
+    const inv=await invite(owner, "guardian", family, person.email);
     await ok(person.db,"accept_invitation",{p_kind:"guardian",p_token:inv.token,p_display_name:"Additional guardian"});
   }
   const ca=await ok(a.db,"save_own_child",childArgs(fa,"Private A child"));
@@ -241,7 +243,7 @@ export async function driverPermissionTests(status,sql) {
 
   // Cross-ride concurrent finalization: same driver, different vehicles, overlapping intervals.
   const otherCircle=await ok(outsider.db,"create_circle",{p_family_id:fout,p_name:"Independent circle"});
-  const driverInvitation=(await ok(outsider.db,"create_invitation",{p_kind:"circle",p_scope_id:otherCircle,p_email:d.email}))[0];
+  const driverInvitation=await invite(outsider, "circle", otherCircle, d.email);
   await ok(d.db,"accept_invitation",{p_kind:"circle",p_token:driverInvitation.token,p_family_id:fd,p_display_name:"Driver D"});
   const cout=await ok(outsider.db,"save_own_child",childArgs(fout,"Other circle child"));
   const x=await make({two:false});

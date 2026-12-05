@@ -182,11 +182,11 @@ test("a driver adds and switches cars in one step, before and after saying yes, 
     const circle = await rpc(owner.page, "create_circle", {
       p_family_id: ownerFamily, p_name: "Car change circle",
     });
-    const [invite] = await rpc(owner.page, "create_invitation", {
-      p_kind: "circle", p_scope_id: circle, p_email: driver.email,
-    });
+    await visit(owner.page, `/app/circles/${circle}`);
+    const link = await invitation(owner.page, driver.email, "circle");
+    const token = new URLSearchParams(new URL(link).hash.slice(1)).get("token");
     await rpc(driver.page, "accept_invitation", {
-      p_kind: "circle", p_token: invite.token, p_family_id: driverFamily,
+      p_kind: "circle", p_token: token, p_family_id: driverFamily,
       p_display_name: "Ride driver",
     });
     const child = await rpc(owner.page, "save_own_child", {

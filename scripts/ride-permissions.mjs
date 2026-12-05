@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
+import { invitationFixtures } from "./invitation-fixtures.mjs";
 function fixtures(status) {
   assert.equal(status.API_URL, "http://127.0.0.1:55321");
   const options = { auth: { persistSession: false, autoRefreshToken: false } };
@@ -30,6 +31,7 @@ export async function rideUpgradeIdentity(status) {
 }
 export async function ridePermissionTests(status, sql) {
   const { client, user } = fixtures(status);
+  const { invite } = invitationFixtures(status);
   const [creator, other, coordinator, unrelated, guardian, extra] = await Promise.all(["creator", "other", "coordinator", "unrelated", "guardian", "extra"].map(user));
   const family = await ok(creator.db, "create_family", { p_name: "Ride creator", p_display_name: "Creator" });
   const second = await ok(other.db, "create_family", { p_name: "Invited family", p_display_name: "Other" });
@@ -38,10 +40,10 @@ export async function ridePermissionTests(status, sql) {
   const outside = await ok(unrelated.db, "create_family", { p_name: "Outside family", p_display_name: "Outside" });
   const circle = await ok(coordinator.db, "create_circle", { p_family_id: third, p_name: "Ride circle" });
   for (const [person, f] of [[creator, family], [other, second], [extra, fourth]]) {
-    const invitation = (await ok(coordinator.db, "create_invitation", { p_kind: "circle", p_scope_id: circle, p_email: person.email }))[0];
+    const invitation = await invite(coordinator, "circle", circle, person.email);
     await ok(person.db, "accept_invitation", { p_kind: "circle", p_token: invitation.token, p_family_id: f, p_display_name: "Adult" });
   }
-  const invitation = (await ok(other.db, "create_invitation", { p_kind: "guardian", p_scope_id: second, p_email: guardian.email }))[0];
+  const invitation = await invite(other, "guardian", second, guardian.email);
   await ok(guardian.db, "accept_invitation", { p_kind: "guardian", p_token: invitation.token, p_display_name: "Second guardian" });
   const a = childArgs(family, "Private creator child"), b = childArgs(second, "Private second child"), b2 = childArgs(second, "Second sibling"), e = childArgs(fourth, "Extra child");
   for (const [person, args] of [[creator, a], [other, b], [other, b2], [extra, e]]) await ok(person.db, "save_own_child", args);
@@ -134,7 +136,7 @@ export async function ridePermissionTests(status, sql) {
   await denied(other.db, "set_own_ride_riders", { p_ride_id: ride, p_family_id: second, p_revision: 1, p_child_ids: [b.p_id] }, "PT404");
   for (const person of [other, coordinator, unrelated, guardian]) await denied(person.db, "cancel_ride", { p_ride_id: ride, p_family_id: second, p_revision: 1 }, "PT404");
   const coGuardian = await user("creator-family-guardian");
-  const creatorGuardianInvite = (await ok(creator.db, "create_invitation", { p_kind: "guardian", p_scope_id: family, p_email: coGuardian.email }))[0];
+  const creatorGuardianInvite = await invite(creator, "guardian", family, coGuardian.email);
   await ok(coGuardian.db, "accept_invitation", { p_kind: "guardian", p_token: creatorGuardianInvite.token, p_display_name: "Creator family guardian" });
   await denied(coGuardian.db, "cancel_ride", { p_ride_id: ride, p_family_id: family, p_revision: 1 }, "PT404");
   const joined = await Promise.all([other.db.rpc("respond_to_ride_invitation", respond), guardian.db.rpc("respond_to_ride_invitation", respond)]);

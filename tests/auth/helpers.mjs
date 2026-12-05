@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 
 export const password = "Pool-membership-browser-2026!";
+const mailpit = "http://localhost:55324/api/v1";
 export async function fillSignup(page, email, value = password) {
   await expect(
     page.getByRole("heading", { name: "Create your Pool account" }),
@@ -32,7 +33,7 @@ export async function authMail(email, type, previousId) {
   await expect
     .poll(async () => {
       const { messages } = await fetch(
-        "http://localhost:55324/api/v1/messages?limit=100",
+        `${mailpit}/messages?limit=100`,
       ).then((r) => r.json());
       const mail = messages.find(
         (m) =>
@@ -42,7 +43,7 @@ export async function authMail(email, type, previousId) {
       );
       if (!mail) return false;
       const message = await fetch(
-        `http://localhost:55324/api/v1/message/${mail.ID}`,
+        `${mailpit}/message/${mail.ID}`,
       ).then((r) => r.json());
       const link = message.HTML.match(/href="([^"]+)"/)?.[1].replaceAll(
         "&amp;",
@@ -136,9 +137,44 @@ export async function addChild(page, name, seat = "booster") {
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 }
 
-// Leaves the invitation sheet open on the created link, so a journey can also
-// use "Copy invitation link". Navigating away or closeAction() dismisses it.
+export async function inboxMessageIds(email) {
+  const { messages } = await fetch(`${mailpit}/messages?limit=100`).then((r) =>
+    r.json(),
+  );
+  return messages
+    .filter((mail) => mail.To.some((to) => to.Address === email.toLowerCase()))
+    .map((mail) => mail.ID);
+}
+
+export async function invitationMail(email, kind, previousIds) {
+  let link;
+  await expect.poll(async () => {
+    for (const id of await inboxMessageIds(email)) {
+      if (previousIds.includes(id)) continue;
+      const message = await fetch(`${mailpit}/message/${id}`).then((response) =>
+        response.json(),
+      );
+      const text = message.Text ?? "";
+      const links = text.match(/https?:\/\/[^\s<>"']+/g) ?? [];
+      link = links.find((value) => {
+        const url = new URL(value);
+        return (
+          url.origin === "http://localhost:3100" &&
+          url.pathname === "/app/invitations" &&
+          url.search === "" &&
+          url.hash.startsWith(`#kind=${kind}&token=`)
+        );
+      });
+      if (link) return true;
+    }
+    return false;
+  }).toBe(true);
+  return link;
+}
+
+// Sends through the same dialog a member uses, then opens the captured mail.
 export async function invitation(page, email, kind) {
+  const previousIds = await inboxMessageIds(email);
   const title = kind === "guardian" ? "Invite a guardian" : "Invite a family";
   const dialog = await openAction(page, title);
   const another = dialog.getByRole("button", {
@@ -148,19 +184,16 @@ export async function invitation(page, email, kind) {
   if (await another.isVisible()) await another.click();
   await dialog.getByLabel("Their email", { exact: true }).fill(email);
   await dialog
-    .getByRole("button", { name: "Create invitation", exact: true })
+    .getByRole("button", { name: "Send invitation", exact: true })
     .click();
   await expect(dialog.getByRole("status")).toHaveText(
-    `Send this link yourself. Only ${email.toLowerCase()} can use it, and it works for 7 days.`,
+    `Pool emailed ${email.toLowerCase()}. The invitation is pending until they accept.`,
   );
-  const field = dialog.getByLabel("Invitation link", { exact: true });
-  await expect(field).toBeVisible();
-  const link = await field.inputValue();
-  // Capability is copyable, but is never placed in an HTTP query/path.
-  const url = new URL(link, "http://localhost:3100");
-  expect(url.search).toBe("");
-  expect(url.hash.startsWith(`#kind=${kind}&token=`)).toBe(true);
-  return link;
+  await expect(dialog.getByLabel("Invitation link", { exact: true })).toHaveCount(0);
+  await expect(
+    dialog.getByRole("button", { name: "Copy invitation link", exact: true }),
+  ).toHaveCount(0);
+  return invitationMail(email, kind, previousIds);
 }
 
 export const invitationHeading = (page) =>

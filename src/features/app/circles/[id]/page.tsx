@@ -82,8 +82,8 @@ function Circle({ id, currentCircle, roster, owned, coordinator }: CircleModel) 
               tone={roster.data.length < 2 ? "primary" : "secondary"}
             >
               <UI.Paragraph style={{ marginTop: 0 }}>
-                Invite an adult from another household. They join this circle
-                with their own family.
+                Invite an adult from another household. If their family already
+                uses Pool, invite one of its owners.
               </UI.Paragraph>
               <InviteForm kind="circle" scopeId={id} />
             </ActionDialog>
