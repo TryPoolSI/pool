@@ -12,7 +12,7 @@ create index invitations_email_sender_recent
 revoke execute on function public.create_invitation(text, uuid, text),
   pool_private.create_invitation(text, uuid, text) from public, anon, authenticated, service_role;
 
-create function public.prepare_email_invitation(
+create function pool_private.prepare_email_invitation(
   p_actor_id uuid, p_kind text, p_scope_id uuid, p_email text, p_token_secret text
 ) returns table(invitation_id uuid, token text, email text, email_sent_at timestamptz)
 language plpgsql security definer
@@ -111,7 +111,7 @@ begin
 end
 $$;
 
-create function public.mark_invitation_email_sent(p_invitation_id uuid)
+create function pool_private.mark_invitation_email_sent(p_invitation_id uuid)
 returns boolean language sql security definer set search_path = '' as $$
   with marked as (
     update public.invitations
@@ -123,10 +123,29 @@ returns boolean language sql security definer set search_path = '' as $$
   select exists (select 1 from marked)
 $$;
 
+create function public.prepare_email_invitation(
+  p_actor_id uuid, p_kind text, p_scope_id uuid, p_email text, p_token_secret text
+) returns table(invitation_id uuid, token text, email text, email_sent_at timestamptz)
+language sql security invoker set search_path = '' as $$
+  select * from pool_private.prepare_email_invitation(
+    p_actor_id, p_kind, p_scope_id, p_email, p_token_secret
+  )
+$$;
+
+create function public.mark_invitation_email_sent(p_invitation_id uuid)
+returns boolean language sql security invoker set search_path = '' as $$
+  select pool_private.mark_invitation_email_sent(p_invitation_id)
+$$;
+
+grant usage on schema pool_private to service_role;
 revoke all on function public.prepare_email_invitation(uuid, text, uuid, text, text),
-  public.mark_invitation_email_sent(uuid) from public, anon, authenticated;
+  public.mark_invitation_email_sent(uuid),
+  pool_private.prepare_email_invitation(uuid, text, uuid, text, text),
+  pool_private.mark_invitation_email_sent(uuid) from public, anon, authenticated;
 grant execute on function public.prepare_email_invitation(uuid, text, uuid, text, text),
-  public.mark_invitation_email_sent(uuid) to service_role;
+  public.mark_invitation_email_sent(uuid),
+  pool_private.prepare_email_invitation(uuid, text, uuid, text, text),
+  pool_private.mark_invitation_email_sent(uuid) to service_role;
 
 drop function public.list_invitations(text, uuid);
 drop function pool_private.list_invitations(text, uuid);
