@@ -17,7 +17,6 @@ create function public.prepare_email_invitation(
 ) returns table(invitation_id uuid, token text, email text, email_sent_at timestamptz)
 language plpgsql security definer
 set search_path = ''
-set "request.jwt.claim.sub" = ''
 as $$
 declare
   v_actor uuid;
@@ -27,12 +26,15 @@ declare
   v_token text;
   v_now timestamptz;
 begin
-  if p_actor_id is null then
+  -- The service role passes the user ID verified by the email endpoint.
+  -- Recheck the current Auth record without changing PostgREST's JWT context.
+  select u.id into v_actor from auth.users u
+  where u.id = p_actor_id and u.email_confirmed_at is not null
+    and u.email is not null and not u.is_anonymous and u.deleted_at is null
+    and (u.banned_until is null or u.banned_until <= now());
+  if v_actor is null then
     raise exception 'unauthenticated' using errcode = 'PT401';
   end if;
-  -- The service role passes only the user ID verified by the email endpoint.
-  perform set_config('request.jwt.claim.sub', p_actor_id::text, true);
-  v_actor := pool_private.require_actor();
 
   if p_kind is null or p_kind not in ('guardian', 'circle')
     or v_email is null or length(v_email) not between 3 and 254
@@ -47,7 +49,24 @@ begin
   -- commands only take the existing scope locks and never need this advisory lock.
   perform pg_advisory_xact_lock(1150919072, hashtext(v_actor::text));
   perform pool_private.lock_scope(p_kind, p_scope_id);
-  if not pool_private.administers(p_kind, p_scope_id) then
+  -- Match the owner and coordinator rules in pool_private.inviter_authorized.
+  if not (case p_kind
+    when 'guardian' then exists (
+      select 1 from public.family_members fm
+      where fm.family_id = p_scope_id and fm.user_id = v_actor
+        and fm.role = 'owner' and fm.removed_at is null
+    )
+    when 'circle' then exists (
+      select 1 from public.circles c
+      join public.family_members fm
+        on fm.family_id = c.coordinator_family_id and fm.user_id = c.coordinator_id
+      join public.circle_families cf
+        on cf.circle_id = c.id and cf.family_id = c.coordinator_family_id
+      where c.id = p_scope_id and c.coordinator_id = v_actor and fm.role = 'owner'
+        and fm.removed_at is null and cf.removed_at is null
+    )
+    else false
+  end) then
     raise exception 'not_found' using errcode = 'PT404';
   end if;
   v_now := clock_timestamp();
