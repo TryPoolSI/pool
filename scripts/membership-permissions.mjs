@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
+import { invitationArguments, invitationFixtures } from "./invitation-fixtures.mjs";
 import { Client } from "pg";
 
 // Called only with the status of the fresh project owned by auth-browser.mjs.
@@ -36,8 +37,8 @@ export async function oneFamilyUpgrade(status, migration) {
   assert.equal(url.hostname, "127.0.0.1");
   assert.equal(url.port, "55322");
   const { user } = clients(status);
-  const [first, second, guardian] = await Promise.all(
-    ["upgrade-first-owner", "upgrade-second-owner", "upgrade-guardian"].map((label) => user(label)),
+  const [first, second, guardian, legacyRecipient] = await Promise.all(
+    ["upgrade-first-owner", "upgrade-second-owner", "upgrade-guardian", "upgrade-invited"].map((label) => user(label)),
   );
   const firstFamily = await ok(first.client, "create_family", createFamilyArgs("First legacy family"));
   const secondFamily = await ok(second.client, "create_family", createFamilyArgs("Second legacy family"));
@@ -49,6 +50,10 @@ export async function oneFamilyUpgrade(status, migration) {
       p_kind: "guardian", p_token: token, p_display_name: "Legacy guardian",
     });
   }
+
+  const [{ token: legacyToken }] = await ok(first.client, "create_invitation", {
+    p_kind: "guardian", p_scope_id: firstFamily, p_email: legacyRecipient.email,
+  });
 
   const db = new Client({ connectionString: url.href });
   const membershipRows = async (connection) => (await connection.query(
@@ -83,6 +88,13 @@ export async function oneFamilyUpgrade(status, migration) {
     await verify.connect();
     try {
       assert.deepEqual(await membershipRows(verify), reconciled, "Upgrade must preserve active and removed rows");
+      const [preview] = await ok(legacyRecipient.client, "invitation_preview", {
+        p_kind: "guardian", p_token: legacyToken,
+      });
+      assert.equal(preview.scope_name, "First legacy family");
+      assert.equal(await ok(legacyRecipient.client, "accept_invitation", {
+        p_kind: "guardian", p_token: legacyToken, p_display_name: "Legacy invitee",
+      }), firstFamily);
     } finally {
       await verify.end();
     }
@@ -104,6 +116,7 @@ export async function baselineIdentity(status) {
 }
 export async function permissionTests(status, sql) {
   const { user, userClient } = clients(status);
+  const dispatch = invitationFixtures(status);
   const [owner, other, guardian, outsider, newcomer] = await Promise.all(["owner", "other", "guardian", "outsider", "new"].map((label) => user(label)));
   async function denied(client, name, args, code, reason) {
     const result = await client.rpc(name, args);
@@ -136,12 +149,54 @@ export async function permissionTests(status, sql) {
   await denied(outsider.client, "create_circle", { p_family_id: family, p_name: "Spoof" }, "PT404");
   await denied(outsider.client, "circle_roster", { p_circle_id: circle }, "PT404");
   await denied(outsider.client, "list_invitations", { p_kind: "guardian", p_scope_id: family }, "PT404");
-  for (const kind of ["guardian", "circle"]) {
-    await denied(outsider.client, "create_invitation", { p_kind: kind, p_scope_id: kind === "circle" ? circle : family, p_email: outsider.email }, "PT404");
+  async function prepareDenied(actor, kind, scopeId, email, code) {
+    const result = await dispatch.prepare(actor, kind, scopeId, email);
+    assert.equal(result.error?.code, code);
   }
-  await denied(owner.client, "create_invitation", { p_kind: "owner", p_scope_id: family, p_email: other.email }, "PT400");
+  for (const kind of ["guardian", "circle"]) {
+    await prepareDenied(outsider, kind, kind === "circle" ? circle : family, outsider.email, "PT404");
+  }
+  await prepareDenied(owner, "owner", family, other.email, "PT400");
+  const deliveredTo = await user("email-invitation-retry");
+  const deliveryArgs = invitationArguments(owner, "guardian", family, deliveredTo.email);
+  const legacyArgs = { p_kind: "guardian", p_scope_id: family, p_email: deliveredTo.email };
+  for (const client of [anon, owner.client, outsider.client]) {
+    await denied(client, "create_invitation", legacyArgs);
+    await denied(client, "prepare_email_invitation", deliveryArgs);
+  }
+  const deliveries = await Promise.all([
+    dispatch.prepare(owner, "guardian", family, deliveredTo.email.toUpperCase()),
+    dispatch.prepare(owner, "guardian", family, deliveredTo.email),
+  ]);
+  deliveries.forEach(({ error }) => assert.ifError(error));
+  const [delivery] = deliveries[0].data;
+  assert.deepEqual(deliveries[1].data, [delivery]);
+  assert.equal(delivery.email, deliveredTo.email);
+  assert.equal(delivery.email_sent_at, null);
+  assert.match(delivery.token, /^[a-f0-9]{64}$/);
+  for (const client of [anon, owner.client, outsider.client]) {
+    await denied(client, "mark_invitation_email_sent", { p_invitation_id: delivery.invitation_id });
+  }
+  const deliveryStatus = async () =>
+    (await ok(owner.client, "list_invitations", { p_kind: "guardian", p_scope_id: family }))
+      .find(({ id }) => id === delivery.invitation_id);
+  const beforeDelivery = await deliveryStatus();
+  assert.ok(beforeDelivery.email_delivery_started_at);
+  assert.equal(beforeDelivery.email_sent_at, null);
+  assert.ifError((await dispatch.markSent(delivery.invitation_id)).error);
+  const afterDelivery = await deliveryStatus();
+  assert.ok(afterDelivery.email_sent_at);
+  assert.ifError((await dispatch.markSent(delivery.invitation_id)).error);
+  assert.deepEqual(await deliveryStatus(), afterDelivery);
+  const repeated = await dispatch.prepare(owner, "guardian", family, deliveredTo.email);
+  assert.ifError(repeated.error);
+  assert.deepEqual(repeated.data, [{ ...delivery, token: null, email_sent_at: afterDelivery.email_sent_at }]);
+  await ok(owner.client, "revoke_invitation", { p_id: delivery.invitation_id });
+  const revokedDelivery = await dispatch.markSent(delivery.invitation_id);
+  assert.ifError(revokedDelivery.error);
+  assert.equal(revokedDelivery.data, false);
   await denied(owner.client, "create_family", { p_name: "Spoof", p_display_name: "Spoof", p_owner_id: outsider.id });
-  const invite = async (kind, email) => (await ok(owner.client, "create_invitation", { p_kind: kind, p_scope_id: kind === "circle" ? circle : family, p_email: email }))[0];
+  const invite = async (kind, email) => dispatch.invite(owner, kind, kind === "circle" ? circle : family, email);
   const acceptArgs = (inv, kind = "guardian", extra = {}) => ({ p_kind: kind, p_token: inv.token, p_display_name: "Invited adult", ...extra });
   const unconsumed = (invitation) => {
     assert.equal(sql(`select consumed_at is null and consumed_by is null and accepted_family_id is null and revoked_at is null
@@ -182,7 +237,7 @@ export async function permissionTests(status, sql) {
   assert.ifError(memberships.error);
   assert.equal(memberships.data.length, 1);
   assert.equal(memberships.data[0].role, "guardian");
-  await denied(guardian.client, "create_invitation", { p_kind: "guardian", p_scope_id: family, p_email: outsider.email }, "PT404");
+  await prepareDenied(guardian, "guardian", family, outsider.email, "PT404");
   await denied(guardian.client, "remove_family_member", { p_family_id: family, p_user_id: owner.id }, "PT404");
   await denied(guardian.client, "list_invitations", { p_kind: "guardian", p_scope_id: family }, "PT404");
   const safeProfiles = await guardian.client.from("profiles").select("*");
@@ -201,7 +256,7 @@ export async function permissionTests(status, sql) {
   assert.equal((await ok(other.client, "circle_roster", { p_circle_id: circle })).length, 2);
   assert.deepEqual((await other.client.from("families").select("id")).data, [{ id: otherFamily }]);
   assert.deepEqual((await other.client.from("profiles").select("id")).data, [{ id: other.id }]);
-  await denied(other.client, "create_invitation", { p_kind: "circle", p_scope_id: circle, p_email: outsider.email }, "PT404");
+  await prepareDenied(other, "circle", circle, outsider.email, "PT404");
   await denied(other.client, "remove_circle_family", { p_circle_id: circle, p_family_id: family }, "PT404");
   const newInvite = await invite("circle", newcomer.email);
   const newArgs = acceptArgs(newInvite, "circle", { p_new_family_name: "New family" });
@@ -263,6 +318,7 @@ export async function permissionTests(status, sql) {
   // A still-live session loses command authority immediately when verification is removed.
   sql(`update auth.users set email_confirmed_at = null where id = '${outsider.id}';`);
   await denied(outsider.client, "create_family", { p_name: "Bad", p_display_name: "Bad" }, "PT401");
+  await prepareDenied(outsider, "guardian", family, owner.email, "PT401");
   await denied(owner.client, "remove_family_member", { p_family_id: family, p_user_id: owner.id }, "PT409");
   await denied(owner.client, "remove_circle_family", { p_circle_id: circle, p_family_id: family }, "PT409");
   const staleGuardianInvite = await invite("guardian", guardian.email);
@@ -272,9 +328,7 @@ export async function permissionTests(status, sql) {
     assert.deepEqual((await guardian.client.from(table).select("*")).data, [], `Removed guardian loses ${table}`);
   }
   await denied(guardian.client, "circle_roster", { p_circle_id: circle }, "PT404");
-  const [{ token: otherGuardianToken }] = await ok(other.client, "create_invitation", {
-    p_kind: "guardian", p_scope_id: otherFamily, p_email: guardian.email,
-  });
+  const { token: otherGuardianToken } = await dispatch.invite(other, "guardian", otherFamily, guardian.email);
   await ok(guardian.client, "accept_invitation", acceptArgs({ token: otherGuardianToken }));
   const reactivation = await invite("guardian", guardian.email);
   const removedAt = () => sql(`select removed_at from public.family_members where family_id = '${family}' and user_id = '${guardian.id}';`);

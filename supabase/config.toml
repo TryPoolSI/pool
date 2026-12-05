@@ -46,12 +46,16 @@ enable_refresh_token_rotation = true
 enable_signup = true
 enable_confirmations = true
 
-# Enable these when an application feature actually needs them.
+# Application storage is unused.
 [storage]
 enabled = false
 
 [edge_runtime]
-enabled = false
+enabled = true
+
+[functions.send-membership-invitation]
+# The handler authenticates the caller with Supabase Auth on each POST.
+verify_jwt = false
 
 [analytics]
 enabled = false

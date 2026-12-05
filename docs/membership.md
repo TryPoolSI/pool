@@ -19,27 +19,34 @@ their own family. The coordinating family and adult must remain. Ownership and
 coordinator transfer are deferred. Circle membership grants no driver approval
 or authority over another family's guardians.
 
-## Manual invitations
+## Email invitations
 
-Family guardian and circle-family invitations have distinct scopes. An owner or
-coordinator enters the recipient's email and copies the generated link for manual
-delivery. No invitation mail is sent. Tokens have 256 bits of randomness; only
-SHA-256 digests are stored. Links expire after seven database-time days, are
-revocable, and can be consumed once. Raw tokens are returned only at creation,
-never in invitation history. Treat a copied link as private and revoke/recreate it
-if lost. Owners/coordinators see only their own scope's invitation email history;
-ordinary guardians and circle members cannot enumerate invitation records.
+Family guardian and circle-family invitations have distinct scopes. The family
+owner opens **Invite a guardian**, or the circle coordinator opens **Invite a
+family**, enters the recipient's email and chooses **Send invitation**. Pool
+emails the recipient a private acceptance link. The sender sees a confirmation
+and can track pending, accepted, revoked and expired invitations. If Pool
+can't confirm the email was sent, the sender can try again with the same
+address. Once an invitation has been sent, it stays pending until the
+recipient accepts, the sender revokes it or it expires.
 
-Ask a family owner for a guardian invitation to join an existing family. Open
-the link, paste it from **Have an invitation link?** on Sign in, or choose
-**Join a family** in Profile to paste it after signing in. Use the invited,
-confirmed email. **Use a different account** returns to sign-in with the same
-invitation. The capability is in the URL fragment and is removed from the
-address bar after capture. No GET checks or consumes it.
+Invitation tokens are 256 bits. Pool stores their SHA-256 digests. Links
+expire after seven database-time days, are revocable and can be consumed once.
+The sender never sees the acceptance link. Owners and coordinators see only
+their own scope's invitation history. Ordinary guardians and circle members
+cannot enumerate invitation records.
+
+Open the link from the invitation email and sign in with the invited, confirmed
+email. You can also paste the link using **Have an invitation link?** on Sign in
+or **Join with an invitation link** in Profile. **Use a different account**
+returns to sign-in with the same invitation. The token travels in the URL
+fragment, which browsers omit from page requests. No GET checks or consumes it.
 **Check invitation** is an authenticated POST returning a minimal target label.
-Acceptance is a separate checked action with an explicit confirmation checkbox.
+Acceptance is a separate action. The recipient chooses **Join** on the invitation.
 After creating a family or accepting either type of invitation, Pool opens the
 family dashboard. Return to it through **My family**.
+
+See [Invitation email setup](invitation-email.md) for local capture and hosted configuration.
 
 The database rechecks verified email, target, scope, expiry, revocation, current
 family ownership and consumed status. Membership insertion/optional family
@@ -63,7 +70,9 @@ Public invoker RPC wrappers call checked definer implementations in the
 non-exposed `pool_private` schema, with an empty search path and qualified names.
 Only specific command and nonrecursive RLS helper execution is granted. Helpers
 check current Auth verification and membership records rather than JWT role claims.
-Commands derive the actor; caller-supplied owner/actor/role/time fields are absent.
+Commands derive the actor from the authenticated session. The invitation email
+function verifies that session before passing its actor ID to the service-only
+delivery RPC. Only that RPC can prepare an invitation for delivery.
 Scope root locks precede invitation row locks; receiving family locks come first
 for circle acceptance/removal. Last-owner/coordinator checks share those locks.
 Removal affects subsequent reads and commands on the existing session.
@@ -120,7 +129,7 @@ The same harness tests the release executor on a separate throwaway database:
 checksums/history, retries, transaction rollback on failed SQL, and failure blocking
 app upload. `npm run db:types` regenerates types through this disposable workflow.
 `npm run test:auth` includes all database checks plus real Chromium signup/mail/
-session regressions and the two-family/guardian invitation workflow, copied links,
+session regressions and both membership flows through captured invitation emails,
 reload persistence, wrong-account/revoked screens, removal and mobile/keyboard use.
 Mandatory CI runs this combined suite without hosted credentials. `npm run check`
 continues to cover lint, types, regression tests and the production build.

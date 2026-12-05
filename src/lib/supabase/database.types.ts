@@ -189,14 +189,14 @@ isOneToOne: false
                   ]
                 },"invitations": {
                   Row: {
-                    "accepted_family_id": string | null,"circle_id": string | null,"consumed_at": string | null,"consumed_by": string | null,"created_at": string,"created_by": string,"email": string,"expires_at": string,"family_id": string | null,"id": string,"kind": string,"revoked_at": string | null,"token_digest": string
+                    "accepted_family_id": string | null,"circle_id": string | null,"consumed_at": string | null,"consumed_by": string | null,"created_at": string,"created_by": string,"email": string,"email_delivery_started_at": string | null,"email_sent_at": string | null,"expires_at": string,"family_id": string | null,"id": string,"kind": string,"revoked_at": string | null,"token_digest": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "accepted_family_id"?: string | null,"circle_id"?: string | null,"consumed_at"?: string | null,"consumed_by"?: string | null,"created_at"?: string,"created_by": string,"email": string,"expires_at"?: string,"family_id"?: string | null,"id"?: string,"kind": string,"revoked_at"?: string | null,"token_digest": string
+                    "accepted_family_id"?: string | null,"circle_id"?: string | null,"consumed_at"?: string | null,"consumed_by"?: string | null,"created_at"?: string,"created_by": string,"email": string,"email_delivery_started_at"?: string | null,"email_sent_at"?: string | null,"expires_at"?: string,"family_id"?: string | null,"id"?: string,"kind": string,"revoked_at"?: string | null,"token_digest": string
                   }
                   Update: {
-                    "accepted_family_id"?: string | null,"circle_id"?: string | null,"consumed_at"?: string | null,"consumed_by"?: string | null,"created_at"?: string,"created_by"?: string,"email"?: string,"expires_at"?: string,"family_id"?: string | null,"id"?: string,"kind"?: string,"revoked_at"?: string | null,"token_digest"?: string
+                    "accepted_family_id"?: string | null,"circle_id"?: string | null,"consumed_at"?: string | null,"consumed_by"?: string | null,"created_at"?: string,"created_by"?: string,"email"?: string,"email_delivery_started_at"?: string | null,"email_sent_at"?: string | null,"expires_at"?: string,"family_id"?: string | null,"id"?: string,"kind"?: string,"revoked_at"?: string | null,"token_digest"?: string
                   }
                   Relationships: [
                     {
@@ -653,8 +653,11 @@ isOneToOne: false
                            },
 "list_invitations":
 { Args: { "p_kind": string,"p_scope_id": string }; Returns: {
-              "consumed_at": string,"created_at": string,"email": string,"expires_at": string,"id": string,"revoked_at": string
+              "consumed_at": string,"created_at": string,"email": string,"email_delivery_started_at": string,"email_sent_at": string,"expires_at": string,"id": string,"revoked_at": string
             }[]
+                           },
+"mark_invitation_email_sent":
+{ Args: { "p_invitation_id": string }; Returns: boolean
                            },
 "offer_to_drive":
 { Args: { "p_available_seats": number,"p_family_id": string,"p_id": string,"p_restraints": boolean,"p_revision": number,"p_ride_id": string,"p_vehicle_id": string,"p_vehicle_version": number }; Returns: string
@@ -667,6 +670,11 @@ isOneToOne: false
 "pending_handoff_receipts":
 { Args: Record<PropertyKey, never>; Returns: {
               "ride_id": string
+            }[]
+                           },
+"prepare_email_invitation":
+{ Args: { "p_actor_id": string,"p_email": string,"p_kind": string,"p_scope_id": string,"p_token_secret": string }; Returns: {
+              "email": string,"email_sent_at": string,"invitation_id": string,"token": string
             }[]
                            },
 "propose_driver":

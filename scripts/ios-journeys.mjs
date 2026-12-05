@@ -9,7 +9,9 @@ import {
   closeAction,
   expectToast,
   family,
+  inboxMessageIds,
   invitation,
+  invitationMail,
   joinInvitation,
   openAction,
   openAndCheck,
@@ -463,22 +465,16 @@ export async function nativeJourneys({ device, run, directory }) {
     await expectToast(web.page, "Web van added");
     // The organizer invites another family (src/features/app/circles/,
     // membership-form.tsx).
+    const earlierMail = await inboxMessageIds(web.email);
     flow([
       open(`/app/circles/${circle}`),
       see("Native circle"),
       press("Invite a family"),
       ...input("Their email", web.email, true),
-      press("Create invitation"),
-      see(
-        `Send this link yourself\\. Only ${escape(web.email)} can use it, and it works for 7 days\\.`,
-      ),
-      press("Copy invitation link"),
-      see("Copied"),
+      press("Send invitation"),
+      see("Invitation sent"),
     ]);
-    const invite = run("xcrun", ["simctl", "pbpaste", device], {
-      encoding: "utf8",
-      stdio: "pipe",
-    }).trim();
+    const invite = await invitationMail(web.email, "circle", earlierMail);
     await openAndCheck(web.page, invite);
     // An adult who owns a family joins with it; nothing else is asked.
     await joinInvitation(web.page, "Native circle");

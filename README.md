@@ -7,7 +7,7 @@ security and transactional commands.
 
 The web version retains the v3 sage/lime design, DM Sans/Manrope typography,
 desktop sidebar and multi-column layouts, phone navigation and focused dialogs.
-Adults can manage families/circles and manual invitations, register children and
+Adults can manage families, circles and email invitations, register children and
 vehicles, plan rides, explicitly accept driving and consent for their own children,
 request driver replacements, and report pickup/arrival and guardian receipt per
 child. GPS, push notifications, recurrence and offline writes are not implemented.
@@ -59,7 +59,8 @@ docker compose up --build --watch
 
 Compose owns only web; the Supabase CLI owns the backend. The app is at
 <http://localhost:3000>, Studio at <http://localhost:54323> and captured local mail
-at <http://localhost:54324>. Host-based iOS Simulator requests use the same
+at <http://localhost:54324>. See [local invitation email setup](docs/invitation-email.md)
+to exercise Circle and Family delivery. Host-based iOS Simulator requests use the same
 `localhost:54321` API. Native tooling runs on macOS rather than inside Docker.
 
 Normal stop/start preserves existing accounts and records:

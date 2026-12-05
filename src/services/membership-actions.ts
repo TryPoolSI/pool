@@ -1,3 +1,4 @@
+import { FunctionsHttpError } from "@supabase/supabase-js";
 import { Fields, type CommandInput } from "./fields";
 
 import { queryClient, revalidatePath } from "@/services/cache";
@@ -108,19 +109,54 @@ async function executeMembership(
         const kind = requiredText(data, "kind");
         if (!["guardian", "circle"].includes(kind))
           throw new Error("validation");
-        const invitation = await client.rpc("create_invitation", {
-          p_kind: kind,
-          p_scope_id: uuid(data, "scope_id"),
-          p_email: requiredText(data, "email", 254),
-        });
-        if (invitation.error)
-          return { error: membershipError(invitation.error.code) };
-        revalidatePath("/app", "layout");
-        return {
-          token: invitation.data[0].token,
+        const body = {
           kind,
-          message:
-            "Invitation ready. Copy the link and send it yourself. It works for 7 days.",
+          scopeId: uuid(data, "scope_id"),
+          email: requiredText(data, "email", 254),
+        };
+        const { data: invitation, error } = await client.functions.invoke<{
+          email: string;
+          alreadyPending?: true;
+        }>("send-membership-invitation", { body });
+        revalidatePath("/app", "layout");
+        if (error || !invitation?.email) {
+          const response =
+            error instanceof FunctionsHttpError
+              ? await error.context.json().catch(() => null)
+              : null;
+          switch (response?.code) {
+            case "PT400":
+            case "PT401":
+            case "PT404":
+              return { error: membershipError(response.code) };
+            case "PT409":
+              return {
+                error: "Pool couldn’t retry this invitation. Revoke it from Open invitations, then send a new one.",
+              };
+            case "PT429":
+              return {
+                error: "You’ve reached the invitation limit. Wait a little while and try again.",
+              };
+            case "invitation-closed":
+              return {
+                error: "This invitation was closed while Pool was sending it. Send a new invitation if you still want to invite them.",
+              };
+            case "delivery-unavailable":
+              return {
+                error: "Invitation email is unavailable right now. Try again later.",
+              };
+            default:
+              return {
+                error: "Pool couldn’t confirm the email was sent. Try again with the same address.",
+              };
+          }
+        }
+        return {
+          email: invitation.email,
+          alreadyPending: invitation.alreadyPending,
+          message: invitation.alreadyPending
+            ? `An invitation is already pending for ${invitation.email}.`
+            : "Invitation sent",
         };
       }
       case "preview-invitation":

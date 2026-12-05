@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { createServer } from "node:net";
+import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import {
   permissionTests,
@@ -43,6 +44,9 @@ const directory = mkdtempSync(join(tmpdir(), "pool-auth-test-"));
 const project = `pool-auth-test-${process.pid}`;
 const cli = resolve("node_modules/.bin/supabase");
 const network = `${project}-network`;
+const usesInvitationMail =
+  !process.argv.includes("--database-only") &&
+  !process.argv.includes("--write-types");
 const args = ["--workdir", directory, "--network-id", network];
 // Keep CLI branch discovery inside the disposable project too. --workdir alone
 // does not prevent reset from discovering the calling checkout's Git branch.
@@ -82,6 +86,24 @@ token_refresh = 1000
 sign_in_sign_ups = 1000
 token_verifications = 1000
 `;
+if (usesInvitationMail) {
+  const functions = join(directory, "supabase/functions");
+  const name = "send-membership-invitation";
+  cpSync(join("supabase/functions", name), join(functions, name), {
+    recursive: true,
+  });
+  writeFileSync(
+    join(functions, ".env"),
+    `POOL_INVITATION_WEB_ORIGIN=http://localhost:3100\n` +
+      `POOL_INVITATION_MAILPIT_URL=http://supabase_inbucket_${project}:8025\n` +
+      `POOL_INVITATION_TOKEN_SECRET=${randomBytes(32).toString("hex")}\n`,
+  );
+} else {
+  config = config.replace(
+    "[edge_runtime]\nenabled = true",
+    "[edge_runtime]\nenabled = false",
+  );
+}
 writeFileSync(join(directory, "supabase/config.toml"), config);
 
 let activeChild;
@@ -374,7 +396,6 @@ try {
     EXPO_NO_TELEMETRY: "1",
     EXPO_NO_DOTENV: "1",
     EXPO_PUBLIC_SUPABASE_URL: "http://localhost:55321",
-    EXPO_PUBLIC_WEB_ORIGIN: "http://localhost:3100",
     EXPO_PUBLIC_SHOW_SAVE_ROUTE: "true",
     EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY:
       status.PUBLISHABLE_KEY || status.ANON_KEY,

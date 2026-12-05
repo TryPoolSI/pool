@@ -4,8 +4,8 @@ export type MembershipState = {
   issue?: "invite-unavailable" | "active-family" | "retry-membership";
   message?: string;
   path?: string;
-  token?: string;
-  kind?: string;
+  email?: string;
+  alreadyPending?: true;
   preview?: { name: string; expires: string };
 };
 // Every message says what happened and what to do next (DESIGN.md, Language).
