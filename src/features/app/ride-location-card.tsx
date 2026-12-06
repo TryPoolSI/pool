@@ -428,7 +428,7 @@ export function RideLocationCard(props: RideLocationCardProps) {
           )}
           {error && <UI.Paragraph role="alert">{error}</UI.Paragraph>}
           {visibleForeground && share.notice && <UI.Paragraph role="alert">{share.notice}</UI.Paragraph>}
-          {loading && !snapshot && (
+          {visibleForeground && loading && !snapshot && (
             <Text style={[styles.text, styles.small, { color: colors.muted }]}>Loading live map…</Text>
           )}
           {snapshot?.status === "closed" && (
