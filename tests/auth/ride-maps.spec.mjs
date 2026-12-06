@@ -185,6 +185,14 @@ test("the ride map is opt-in, offers a keyless view, and expires driver location
     await expect(guardian.page.getByRole("img", { name: /ride map/i })).toHaveCount(0);
     expect(guardianMap.renders()).toBe(1);
     expect(await guardian.page.evaluate(() => window.locationPermissionAttempts)).toBe(0);
+
+    // Reopening immediately must issue another authorized snapshot instead of
+    // showing an empty card until the next minute's polling interval.
+    await button(guardian.page, "Hide map").click();
+    await button(guardian.page, "Show map").click();
+    await expect(guardian.page.getByText(/map.{0,50}(configured|set up)/i)).toBeVisible();
+    expect(guardianMap.renders()).toBe(2);
+    expect(await guardian.page.evaluate(() => window.locationPermissionAttempts)).toBe(0);
     if (process.env.POOL_SCREENSHOTS_DIR) {
       await guardian.page.getByRole("heading", { name: "Ride map", exact: true })
         .evaluate((heading) => heading.scrollIntoView({ block: "center" }));

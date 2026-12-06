@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import * as Location from "expo-location";
+import { AppState, type AppStateStatus } from "react-native";
 import {
   publishRideLocation,
   startRideMapShare,
@@ -90,4 +91,58 @@ test("changing rides revokes an in-flight start on its original ride", async () 
   ));
   expect(locationFix).not.toHaveBeenCalled();
   expect(publish).not.toHaveBeenCalled();
+  expect(result.current.phase).toBe("idle");
+  expect(result.current.notice).toBeNull();
+});
+
+
+test("iOS waits for the app to become active after the permission sheet", async () => {
+  let foreground = true;
+  let listener: ((state: AppStateStatus) => void) | undefined;
+  const originalState = AppState.currentState;
+  const subscription = jest.spyOn(AppState, "addEventListener")
+    .mockImplementation((_event, onChange) => {
+      listener = onChange;
+      return { remove: jest.fn() };
+    });
+  const pendingFix = deferred<Location.LocationObject>();
+  locationFix.mockReturnValue(pendingFix.promise);
+  registration.mockResolvedValue(undefined);
+  try {
+    const { result } = await renderHook(() => useRideLocationShare({
+      rideId: "first",
+      enabled: true,
+      isForeground: () => foreground,
+      onAccessLost: () => {},
+    }));
+    permission.mockImplementation(async () => {
+      expect(result.current.isPermissionPending()).toBe(true);
+      foreground = false;
+      AppState.currentState = "inactive";
+      return granted as Location.PermissionResponse;
+    });
+    let starting: Promise<void>;
+    await act(async () => { starting = result.current.start(); });
+    await waitFor(() => expect(listener).toBeDefined());
+    expect(registration).not.toHaveBeenCalled();
+    await act(async () => {
+      foreground = true;
+      AppState.currentState = "active";
+      listener?.("active");
+    });
+    await waitFor(() => expect(locationFix).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      result.current.stop();
+      await starting;
+      pendingFix.resolve({
+        timestamp: Date.now(),
+        coords: { latitude: 39, longitude: -105, accuracy: 30 },
+      } as Location.LocationObject);
+    });
+    expect(publish).not.toHaveBeenCalled();
+    expect(result.current.phase).toBe("idle");
+  } finally {
+    subscription.mockRestore();
+    AppState.currentState = originalState;
+  }
 });

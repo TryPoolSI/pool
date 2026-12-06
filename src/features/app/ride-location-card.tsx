@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Image, Platform, Text, View, type AppStateStatus } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { fetchRideMapSnapshot, RideMapAccessError, type RideMapSnapshot } from "@/services/ride-map";
@@ -19,7 +19,6 @@ export type RideLocationCardProps = {
 
 type MapPin = RideMapSnapshot["pins"][number];
 type MapMarker = NonNullable<RideMapSnapshot["map"]["markers"]>[number];
-type SharePhase = ReturnType<typeof useRideLocationShare>["phase"];
 
 const REFRESH_MS = 60_000;
 const COOLDOWN_MS = 3_000;
@@ -87,6 +86,7 @@ function MapFrame({ imageUri, markers }: { imageUri: string; markers: MapMarker[
   const [failed, setFailed] = useState(false);
 
   return (
+    <View style={{ gap: spacing.xs }}>
     <View
       style={{
         width: "100%",
@@ -121,6 +121,7 @@ function MapFrame({ imageUri, markers }: { imageUri: string; markers: MapMarker[
               <View
                 key={`${marker.label}-${idx}`}
                 aria-hidden
+                accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
                 pointerEvents="none"
                 style={{
@@ -147,6 +148,10 @@ function MapFrame({ imageUri, markers }: { imageUri: string; markers: MapMarker[
         </>
       )}
     </View>
+    {loaded && !failed && markers.some((marker) => marker.label === "D") && (
+      <UI.Small>D marks the drop-off.</UI.Small>
+    )}
+    </View>
   );
 }
 
@@ -156,7 +161,7 @@ export function RideLocationCard(props: RideLocationCardProps) {
   const closesAt = Date.parse(props.endsAt) + 2 * 60 * 60_000;
 
   const [open, setOpen] = useState(false);
-  const [focused, setFocused] = useState(true);
+  const [focused, setFocused] = useState(false);
   const [tabHidden, setTabHidden] = useState(isWebTabHidden);
   const [appState, setAppState] = useState<AppStateStatus>(() => {
     const initial = Platform.OS === "web" ? "active" : AppState.currentState;
@@ -169,11 +174,16 @@ export function RideLocationCard(props: RideLocationCardProps) {
   const [now, setNow] = useState(() => Date.now());
   const canUseMap = confirmed && !cancelled && !completed;
   const inWindow = now >= opensAt && now < closesAt;
+  const eligible = canUseMap && inWindow;
+  const [wasEligible, setWasEligible] = useState(eligible);
+  if (wasEligible !== eligible) {
+    setWasEligible(eligible);
+    if (!eligible) setSnapshot(null);
+  }
 
   const abortRef = useRef<AbortController | null>(null);
   const focusedRef = useRef(focused);
   const appStateRef = useRef(appState);
-  const phaseRef = useRef<SharePhase>("idle");
   const lastFetchAtRef = useRef(0);
   const rateLimitUntilRef = useRef(0);
 
@@ -184,6 +194,9 @@ export function RideLocationCard(props: RideLocationCardProps) {
 
   const cancelFetch = useCallback(() => {
     abortFetch();
+    lastFetchAtRef.current = 0;
+    rateLimitUntilRef.current = 0;
+    setRefreshAfter(0);
     setLoading(false);
     setSnapshot(null);
   }, [abortFetch]);
@@ -192,9 +205,8 @@ export function RideLocationCard(props: RideLocationCardProps) {
     return (
       focusedRef.current &&
       !isWebTabHidden() &&
-      (Platform.OS === "web" || AppState.currentState !== "background") &&
-      appStateRef.current !== "background" &&
-      (Platform.OS === "web" || appStateRef.current === "active")
+      (Platform.OS === "web" ||
+        (AppState.currentState === "active" && appStateRef.current === "active"))
     );
   }, []);
 
@@ -210,15 +222,12 @@ export function RideLocationCard(props: RideLocationCardProps) {
     isForeground,
     onAccessLost,
   });
-  const stopSharing = share.stop;
-  useLayoutEffect(() => {
-    phaseRef.current = share.phase;
-  }, [share.phase]);
+  const { stop: stopSharing, isPermissionPending } = share;
 
   const requestSnapshot = useCallback(async () => {
-    if (!open || !canUseMap || !inWindow || !isForeground()) return;
-    if (abortRef.current) return;
     const currentNow = Date.now();
+    if (!open || !canUseMap || currentNow < opensAt || currentNow >= closesAt ||
+      !isForeground() || abortRef.current) return;
     if (currentNow < rateLimitUntilRef.current) return;
     if (currentNow - lastFetchAtRef.current < COOLDOWN_MS) return;
 
@@ -245,6 +254,7 @@ export function RideLocationCard(props: RideLocationCardProps) {
         setRefreshAfter(rateLimitUntilRef.current);
       }
       setError(null);
+      setNow(Date.now());
       setSnapshot((prev) => {
         if (
           next.map.status === "rate-limited" &&
@@ -276,7 +286,7 @@ export function RideLocationCard(props: RideLocationCardProps) {
         setLoading(false);
       }
     }
-  }, [canUseMap, inWindow, isForeground, open, rideId, stopSharing]);
+  }, [canUseMap, closesAt, isForeground, open, opensAt, rideId, stopSharing]);
 
   useEffect(() => abortFetch, [abortFetch]);
 
@@ -285,19 +295,21 @@ export function RideLocationCard(props: RideLocationCardProps) {
     const sub = AppState.addEventListener("change", (next) => {
       appStateRef.current = next;
       setAppState(next);
-      if (next === "background" || (next === "inactive" && phaseRef.current !== "permission")) {
+      if (next === "active") setNow(Date.now());
+      if (next === "background" || (next === "inactive" && !isPermissionPending())) {
         cancelFetch();
         stopSharing("Sharing stopped when you left the screen.");
       }
     });
     return () => sub.remove();
-  }, [cancelFetch, stopSharing]);
+  }, [cancelFetch, isPermissionPending, stopSharing]);
 
   useEffect(() => {
     if (Platform.OS !== "web" || typeof document === "undefined") return;
     const onVisibility = () => {
       const hidden = isWebTabHidden();
       setTabHidden(hidden);
+      if (!hidden) setNow(Date.now());
       if (hidden) {
         cancelFetch();
         stopSharing();
@@ -311,6 +323,7 @@ export function RideLocationCard(props: RideLocationCardProps) {
     useCallback(() => {
       focusedRef.current = true;
       setFocused(true);
+      setNow(Date.now());
       return () => {
         focusedRef.current = false;
         setFocused(false);
@@ -321,12 +334,13 @@ export function RideLocationCard(props: RideLocationCardProps) {
   );
 
   useEffect(() => {
-    if (!open || !focused || tabHidden) return;
+    if (!open || !canUseMap || !focused || tabHidden || appState === "background") return;
     const tick = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(tick);
-  }, [focused, open, tabHidden]);
+  }, [appState, canUseMap, focused, open, tabHidden]);
 
-  const activeForeground = open && canUseMap && inWindow && focused && !tabHidden && appState === "active";
+  const visibleForeground = open && eligible && focused && !tabHidden && appState !== "background";
+  const activeForeground = visibleForeground && appState === "active";
 
   useEffect(() => {
     if (!activeForeground) return;
@@ -363,9 +377,9 @@ export function RideLocationCard(props: RideLocationCardProps) {
     );
   }
 
-  const livePins = activeForeground && snapshot ? snapshot.pins.filter((pin) => isFresh(pin.expiresAt, now)) : [];
-  const liveMapReady = activeForeground && snapshot?.map.status === "ready" && !!snapshot.map.imageUri && isFresh(snapshot.map.expiresAt, now);
-  const liveEtaReady = activeForeground && snapshot?.eta.status === "ready" && !!snapshot.eta.arrivalAt && isFresh(snapshot.eta.expiresAt, now);
+  const livePins = visibleForeground && snapshot ? snapshot.pins.filter((pin) => isFresh(pin.expiresAt, now)) : [];
+  const liveMapReady = visibleForeground && snapshot?.map.status === "ready" && !!snapshot.map.imageUri && isFresh(snapshot.map.expiresAt, now);
+  const liveEtaReady = visibleForeground && snapshot?.eta.status === "ready" && !!snapshot.eta.arrivalAt && isFresh(snapshot.eta.expiresAt, now);
   const driverLabel = driverName?.trim() || "the driver";
   const approximate = livePins.some((pin) => pin.isDriver && pin.accuracy > 100);
   const etaClock = liveEtaReady && snapshot?.eta.arrivalAt ? formatClock(snapshot.eta.arrivalAt, timezone) : "";
@@ -413,6 +427,7 @@ export function RideLocationCard(props: RideLocationCardProps) {
             </UI.Paragraph>
           )}
           {error && <UI.Paragraph role="alert">{error}</UI.Paragraph>}
+          {visibleForeground && share.notice && <UI.Paragraph role="alert">{share.notice}</UI.Paragraph>}
           {loading && !snapshot && (
             <Text style={[styles.text, styles.small, { color: colors.muted }]}>Loading live map…</Text>
           )}
@@ -422,11 +437,11 @@ export function RideLocationCard(props: RideLocationCardProps) {
             </Text>
           )}
 
-          {activeForeground && snapshot?.status === "available" && (
+          {visibleForeground && snapshot?.status === "available" && (
             <>
               {liveMapReady && snapshot.map.imageUri ? (
                 <MapFrame
-                  key={snapshot.map.imageUri}
+                  key={`${snapshot.map.imageUri}#${snapshot.checkedAt}`}
                   imageUri={snapshot.map.imageUri}
                   markers={snapshot.map.markers ?? []}
                 />
@@ -443,7 +458,9 @@ export function RideLocationCard(props: RideLocationCardProps) {
                   <UI.List>
                     {livePins.map((pin) => (
                     <UI.ListItem key={pin.id} style={[styles.row, { gap: spacing.sm }]} >
-                      <View
+                      {pin.marker && liveMapReady && <View
+                        accessible
+                        accessibilityLabel={`Marker ${pin.marker}`}
                         style={{
                           minWidth: 24,
                           height: 24,
@@ -455,9 +472,9 @@ export function RideLocationCard(props: RideLocationCardProps) {
                         }}
                       >
                         <Text style={[styles.text, styles.caption, styles.strong, { color: pin.isDriver ? colors.ink : colors.surface }]}>
-                          {pin.marker ?? "·"}
+                          {pin.marker}
                         </Text>
-                      </View>
+                      </View>}
                       <Text style={[styles.text, styles.small, { flex: 1 }]}>
                         {pin.name}
                         {pin.isYou ? " (You)" : ""}
@@ -483,9 +500,6 @@ export function RideLocationCard(props: RideLocationCardProps) {
               ) : snapshot.eta.status !== "not-configured" ? (
                 <UI.Small>{etaStatusText(snapshot.eta.status)}</UI.Small>
               ) : null}
-              {liveMapReady && snapshot.map.markers?.some((marker) => marker.label === "D") && (
-                <UI.Small>D marks the drop-off.</UI.Small>
-              )}
 
               <View style={{ gap: spacing.sm, paddingTop: spacing.xs, borderTopWidth: 1, borderTopColor: colors.line }}>
                 {share.phase === "idle" ? (
@@ -514,7 +528,6 @@ export function RideLocationCard(props: RideLocationCardProps) {
                     </UI.Button>
                   </View>
                 )}
-                {share.notice && <UI.Paragraph role="alert">{share.notice}</UI.Paragraph>}
               </View>
             </>
           )}
