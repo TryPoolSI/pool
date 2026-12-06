@@ -19,6 +19,7 @@ import { RideForm, ChildChoices, AddChildSheet } from "../../ride-form";
 import { AddVehicleForm, DriverForm } from "../../driver-form";
 import { AskDriverForm } from "../../ride-vehicles";
 import { HandoffPanel } from "../../handoff-panel";
+import { RideLocationCard } from "../../ride-location-card";
 import { HomeDriverOffer, type OfferCar } from "../../home-driver-offer";
 import {
   DriverMore,
@@ -195,6 +196,21 @@ async function loadRideDetail({
           )}
         </UI.Section>,
       ),
+      <Fragment key="ride-map">
+        {exact.data && status.is_current_driver && !status.cancelled_at && (
+          <RideLocationCard
+            key={id}
+            rideId={id}
+            startsAt={status.starts_at}
+            endsAt={status.ends_at}
+            timezone={status.timezone}
+            confirmed={status.coverage === "confirmed"}
+            cancelled={Boolean(status.cancelled_at)}
+            completed={completed}
+            driverName={status.current_driver_name ?? status.driver_name}
+          />
+        )}
+      </Fragment>,
     ];
     return {
       early: (
@@ -391,11 +407,12 @@ function Layout({
   driver,
   riders,
   where,
+  location,
   trip,
   more,
   underway,
 }: Record<
-  "lead" | "driver" | "riders" | "where" | "trip" | "more",
+  "lead" | "driver" | "riders" | "where" | "location" | "trip" | "more",
   React.ReactNode
 > & { underway: boolean }) {
   const { width } = useWindowDimensions();
@@ -408,6 +425,7 @@ function Layout({
           card("driver", driver),
           card("riders", riders),
           card("where", where),
+          <Fragment key="ride-map">{location}</Fragment>,
           card("more", more),
         ]
       : [
@@ -415,6 +433,7 @@ function Layout({
           card("driver", driver),
           card("riders", riders),
           card("where", where),
+          <Fragment key="ride-map">{location}</Fragment>,
           tripCard(trip),
           card("more", more),
         ];
@@ -438,6 +457,7 @@ function Layout({
       </View>
       <View style={{ flex: 2, minWidth: 0 }}>
         {where}
+        {location}
         {riders}
       </View>
     </View>
@@ -886,6 +906,22 @@ const RideDetail = createScreen(
           driver={driverCard}
           riders={ridersCard}
           where={whereCard}
+          location={
+            exact && !cancelled &&
+            ((joined && ownRiders.length > 0) || status?.is_current_driver) ? (
+              <RideLocationCard
+                key={id}
+                rideId={id}
+                startsAt={offer.starts_at}
+                endsAt={offer.ends_at}
+                timezone={offer.timezone}
+                confirmed={status?.coverage === "confirmed"}
+                cancelled={cancelled}
+                completed={completed}
+                driverName={status?.current_driver_name ?? status?.driver_name}
+              />
+            ) : null
+          }
           trip={trip}
           more={more}
           underway={started && !completed}
