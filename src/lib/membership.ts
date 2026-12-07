@@ -5,12 +5,23 @@ export type MembershipState = {
   message?: string;
   path?: string;
   token?: string;
+  code?: string;
+  expiresAt?: string;
   kind?: string;
-  preview?: { name: string; expires: string };
+  preview?: {
+    kind: "guardian" | "circle";
+    name: string;
+    inviterName: string;
+    expires: string;
+  };
 };
 // Every message says what happened and what to do next (DESIGN.md, Language).
 export const invitationNotFound =
   "Pool couldn’t find an invitation for this link and this account. Either the link is incomplete, or you’re signed in with a different email than the one that was invited.";
+export const invitationCodeNotFound =
+  "Pool couldn’t find an invitation for that code. Check the characters and try again, or ask for a new code.";
+export const personalCodeNotFound =
+  "Pool couldn’t find an account for that personal code. Check the characters and ask them to confirm their code.";
 export function membershipError(
   code: string,
   reason?: string,
@@ -24,6 +35,8 @@ export function membershipError(
     case "PT410":
       return "This invitation has expired, was revoked or was already used. Ask for a new link.";
     case "PT409":
+      if (reason === "already_invited")
+        return "You already sent an invitation to that personal code. It’s waiting for their reply.";
       if (reason === "active_family_exists") {
         if (invitationKind === "guardian")
           return "You already belong to a family, so this invitation hasn’t been used. To join this one, leave your current family first. You can’t leave while you’re its only owner or it organizes a circle.";
@@ -38,7 +51,12 @@ export function membershipError(
       return "That can’t be done right now. A family needs at least one owner, and the family that organizes a circle has to stay in it.";
     case "PT423":
       return "A ride is in progress. Wait until every child has been dropped off, then try again.";
+    case "PT429":
+      if (reason === "too_many_pending")
+        return "You already have 25 pending invitations. Revoke an unused one before creating another.";
+      return "Too many tries or invitations right now. Wait a few minutes, then try again.";
     case "PT400":
+      if (reason === "self_invite") return "You can’t invite yourself.";
       return "Something is missing or not quite right. Check the names and the email address, then try again.";
     default:
       return "That didn’t go through. Check your connection and try again.";

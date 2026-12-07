@@ -449,6 +449,8 @@ type FieldProps = ElementProps & {
   required?: boolean;
   readOnly?: boolean;
   autoComplete?: string;
+  autoCapitalize?: "none" | "sentences" | "words" | "characters";
+  autoCorrect?: boolean;
   maxLength?: number;
   minLength?: number;
   min?: number;
@@ -553,8 +555,8 @@ export function Field({
       onChangeText={change}
       editable={!p.readOnly && !disabled}
       secureTextEntry={type === "password"}
-      autoCapitalize={plainText ? "sentences" : "none"}
-      autoCorrect={plainText}
+      autoCapitalize={p.autoCapitalize ?? (plainText ? "sentences" : "none")}
+      autoCorrect={p.autoCorrect ?? plainText}
       keyboardType={
         type === "email"
           ? "email-address"

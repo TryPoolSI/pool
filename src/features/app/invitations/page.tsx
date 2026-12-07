@@ -1,18 +1,22 @@
 import { useActiveFamily } from "@/services/active-family";
 import { PageHeading } from "../presentation";
 import { FamilyMembershipStatus } from "../family-membership-status";
-import { AcceptInvitation } from "./accept-form";
+import { PersonalCodeCard } from "../personal-code-card";
+import { AcceptInvitation, PendingAccountInvitations } from "./accept-form";
 
 export default function InvitationsPage() {
   const membership = useActiveFamily();
+  const ready = membership.isSuccess && !membership.isFetching;
   return (
     <>
       <PageHeading title="Accept an invitation" />
       {membership.isError && <FamilyMembershipStatus membership={membership} />}
-      <AcceptInvitation
+      <PendingAccountInvitations
         family={membership.data}
-        membershipReady={membership.isSuccess && !membership.isFetching}
+        membershipReady={ready}
       />
+      <AcceptInvitation family={membership.data} membershipReady={ready} />
+      <PersonalCodeCard />
     </>
   );
 }

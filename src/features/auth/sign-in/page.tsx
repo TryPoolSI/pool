@@ -11,6 +11,7 @@ import {
   INVITATIONS_PATH,
   INVITATION_SIGN_UP,
 } from "@/lib/auth/paths";
+import { usePendingInvitationKind } from "../use-pending-invitation";
 import { PasteInvitation } from "./paste-invitation";
 
 function EmailConfirmed() {
@@ -22,8 +23,8 @@ function EmailConfirmed() {
     <>
       <UI.Paragraph role="status">{message}</UI.Paragraph>
       <UI.Paragraph>
-        Joining with an invitation on another device? Sign in with the invited
-        email, then reopen the original invitation link.
+        Joining with an invitation on another device? Sign in, then reopen the
+        original invitation link or enter its code.
       </UI.Paragraph>
     </>
   );
@@ -32,6 +33,7 @@ function EmailConfirmed() {
 export default function SignIn() {
   const params = useLocalSearchParams<{ next?: string; message?: string }>();
   const { error } = useSession();
+  const pendingKind = usePendingInvitationKind();
   const next =
     params.next === undefined ? undefined : appReturnPath(params.next);
   const joining = next === INVITATIONS_PATH;
@@ -50,7 +52,9 @@ export default function SignIn() {
       {params.message === "email-confirmed" && <EmailConfirmed />}
       {joining && (
         <UI.Paragraph>
-          Sign in with the email address on your invitation.
+          {pendingKind === "shareable"
+            ? "Sign in with your Pool account to open this invitation."
+            : "Sign in with the email address on your invitation."}
         </UI.Paragraph>
       )}
       <AuthForm

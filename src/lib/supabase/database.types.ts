@@ -189,14 +189,14 @@ isOneToOne: false
                   ]
                 },"invitations": {
                   Row: {
-                    "accepted_family_id": string | null,"circle_id": string | null,"consumed_at": string | null,"consumed_by": string | null,"created_at": string,"created_by": string,"email": string,"expires_at": string,"family_id": string | null,"id": string,"kind": string,"revoked_at": string | null,"token_digest": string
+                    "accepted_family_id": string | null,"circle_id": string | null,"code_digest": string | null,"consumed_at": string | null,"consumed_by": string | null,"created_at": string,"created_by": string,"declined_at": string | null,"delivery_mode": string,"email": string | null,"expires_at": string,"family_id": string | null,"id": string,"kind": string,"recipient_code_last4": string | null,"recipient_id": string | null,"revoked_at": string | null,"token_digest": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "accepted_family_id"?: string | null,"circle_id"?: string | null,"consumed_at"?: string | null,"consumed_by"?: string | null,"created_at"?: string,"created_by": string,"email": string,"expires_at"?: string,"family_id"?: string | null,"id"?: string,"kind": string,"revoked_at"?: string | null,"token_digest": string
+                    "accepted_family_id"?: string | null,"circle_id"?: string | null,"code_digest"?: string | null,"consumed_at"?: string | null,"consumed_by"?: string | null,"created_at"?: string,"created_by": string,"declined_at"?: string | null,"delivery_mode"?: string,"email"?: string | null,"expires_at"?: string,"family_id"?: string | null,"id"?: string,"kind": string,"recipient_code_last4"?: string | null,"recipient_id"?: string | null,"revoked_at"?: string | null,"token_digest"?: string | null
                   }
                   Update: {
-                    "accepted_family_id"?: string | null,"circle_id"?: string | null,"consumed_at"?: string | null,"consumed_by"?: string | null,"created_at"?: string,"created_by"?: string,"email"?: string,"expires_at"?: string,"family_id"?: string | null,"id"?: string,"kind"?: string,"revoked_at"?: string | null,"token_digest"?: string
+                    "accepted_family_id"?: string | null,"circle_id"?: string | null,"code_digest"?: string | null,"consumed_at"?: string | null,"consumed_by"?: string | null,"created_at"?: string,"created_by"?: string,"declined_at"?: string | null,"delivery_mode"?: string,"email"?: string | null,"expires_at"?: string,"family_id"?: string | null,"id"?: string,"kind"?: string,"recipient_code_last4"?: string | null,"recipient_id"?: string | null,"revoked_at"?: string | null,"token_digest"?: string | null
                   }
                   Relationships: [
                     {
@@ -230,6 +230,20 @@ isOneToOne: false
       referencedRelation: "families"
       referencedColumns: ["id"]
     }
+                  ]
+                },"personal_codes": {
+                  Row: {
+                    "code": string,"code_digest": string,"created_at": string,"rotated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"code_digest": string,"created_at"?: string,"rotated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "code"?: string,"code_digest"?: string,"created_at"?: string,"rotated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+
                   ]
                 },"profiles": {
                   Row: {
@@ -575,11 +589,19 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "accept_driver_proposal":
+            "accept_account_invitation":
+{ Args: { "p_display_name"?: string,"p_family_id"?: string,"p_id": string,"p_new_family_name"?: string }; Returns: string
+                           },
+"accept_driver_proposal":
 { Args: { "p_available_seats": number,"p_id": string,"p_restraints": boolean,"p_revision": number }; Returns: string
                            },
 "accept_invitation":
-{ Args: { "p_display_name"?: string,"p_family_id"?: string,"p_kind": string,"p_new_family_name"?: string,"p_token": string }; Returns: string
+{ Args: { "p_display_name"?: string,"p_family_id"?: string,"p_kind"?: string,"p_new_family_name"?: string,"p_token"?: string }; Returns: string
+                           },
+"accept_invitation_code":
+{ Args: { "p_code": string,"p_display_name"?: string,"p_family_id"?: string,"p_new_family_name"?: string }; Returns: {
+              "family_id": string,"status": string
+            }[]
                            },
 "cancel_driver_proposal":
 { Args: { "p_family_id": string,"p_id": string,"p_revision": number }; Returns: string
@@ -609,11 +631,24 @@ isOneToOne: false
               "invitation_id": string,"token": string
             }[]
                            },
+"create_personal_code_invitation":
+{ Args: { "p_kind": string,"p_personal_code": string,"p_scope_id": string }; Returns: {
+              "invitation_id": string,"status": string
+            }[]
+                           },
 "create_ride":
 { Args: { "p_child_ids": (string)[],"p_circle_id": string,"p_destination": string,"p_destination_summary": string,"p_direction": string,"p_ends_at": string,"p_family_id": string,"p_id": string,"p_invited_family_ids": (string)[],"p_pickup": string,"p_pickup_summary": string,"p_starts_at": string,"p_timezone": string }; Returns: string
                            },
+"create_shareable_invitation":
+{ Args: { "p_kind": string,"p_scope_id": string }; Returns: {
+              "code": string,"expires_at": string,"invitation_id": string,"token": string
+            }[]
+                           },
 "decline_driver_proposal":
 { Args: { "p_id": string,"p_revision": number }; Returns: string
+                           },
+"decline_invitation":
+{ Args: { "p_id": string }; Returns: undefined
                            },
 "designate_recipient":
 { Args: { "p_child_id": string,"p_recipient_id": string,"p_revision": number,"p_ride_id": string,"p_version": number }; Returns: number
@@ -647,14 +682,27 @@ isOneToOne: false
 { Args: { "p_family_id": string }; Returns: boolean
                            },
 "invitation_preview":
-{ Args: { "p_kind": string,"p_token": string }; Returns: {
-              "expires_at": string,"scope_name": string
+{ Args: { "p_kind"?: string,"p_token"?: string }; Returns: {
+              "expires_at": string,"inviter_name": string,"kind": string,"scope_name": string
+            }[]
+                           },
+"invitation_preview_code":
+{ Args: { "p_code": string }; Returns: {
+              "expires_at": string,"inviter_name": string,"kind": string,"scope_name": string,"status": string
             }[]
                            },
 "list_invitations":
 { Args: { "p_kind": string,"p_scope_id": string }; Returns: {
-              "consumed_at": string,"created_at": string,"email": string,"expires_at": string,"id": string,"revoked_at": string
+              "consumed_at": string,"created_at": string,"declined_at": string,"delivery_mode": string,"email": string,"expires_at": string,"id": string,"recipient_code_last4": string,"revoked_at": string
             }[]
+                           },
+"my_pending_invitations":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "created_at": string,"expires_at": string,"id": string,"inviter_name": string,"kind": string,"scope_name": string
+            }[]
+                           },
+"my_personal_code":
+{ Args: Record<PropertyKey, never>; Returns: string
                            },
 "offer_to_drive":
 { Args: { "p_available_seats": number,"p_family_id": string,"p_id": string,"p_restraints": boolean,"p_revision": number,"p_ride_id": string,"p_vehicle_id": string,"p_vehicle_version": number }; Returns: string
@@ -725,6 +773,9 @@ isOneToOne: false
 { Args: { "p_limit"?: number,"p_since": string }; Returns: {
               "destination_summary": string,"kind": string,"occurred_at": string,"pickup_summary": string,"ride_id": string,"starts_at": string,"timezone": string,"who": string
             }[]
+                           },
+"rotate_personal_code":
+{ Args: Record<PropertyKey, never>; Returns: string
                            },
 "save_own_child":
 { Args: { "p_display_name": string,"p_family_id": string,"p_id": string,"p_revision": number,"p_seat_requirement": string }; Returns: string

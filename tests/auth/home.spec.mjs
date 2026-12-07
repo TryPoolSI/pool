@@ -223,7 +223,7 @@ test("Home shows joined rides without confirmed coverage across circles", async 
         "Pool couldn’t load your rides. Check your connection and try again.",
       );
       await expect(
-        page.getByRole("link", { name: "Have an invitation link?" }),
+        page.getByRole("link", { name: "Have an invitation code or link?" }),
       ).toHaveAttribute("href", "/app/invitations");
       await expect(page.getByRole("link", { name: "North circle" })).toBeVisible();
       await expect(coverage).toHaveCount(0);

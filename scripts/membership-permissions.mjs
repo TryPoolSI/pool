@@ -311,5 +311,185 @@ export async function permissionTests(status, sql) {
       invitation: competingCircleInvite,
     },
   ]);
+  await emailFreeInvitationTests({ user, userClient, anon, denied, sql, owner, other, family, circle });
   console.log("Permission assertions passed: public-key sessions, Data API/RPC denials, scopes, races, expiry, revocation, removal and last owner.");
+}
+
+async function emailFreeInvitationTests({ user, anon, denied, sql, owner, other, family, circle }) {
+  // Personal codes table has zero client SELECT/write grants (no account directory).
+  for (const client of [anon, owner.client, other.client]) {
+    assert.ok((await client.from("personal_codes").select("*")).error, "personal_codes select must be denied");
+    assert.equal((await client.from("personal_codes").insert({})).error?.code, "42501", "personal_codes insert denied");
+    assert.equal((await client.from("personal_codes").update({ code: "POOL-2222-3333-4444" }).not("user_id", "is", null)).error?.code, "42501");
+    assert.equal((await client.from("personal_codes").delete().not("user_id", "is", null)).error?.code, "42501");
+  }
+  await denied(anon, "my_personal_code", {});
+  await denied(anon, "rotate_personal_code", {});
+  await denied(anon, "create_shareable_invitation", { p_kind: "guardian", p_scope_id: family });
+  await denied(anon, "create_personal_code_invitation", { p_kind: "guardian", p_scope_id: family, p_personal_code: "POOL-2345-6789-ABCD" });
+  await denied(anon, "invitation_preview_code", { p_code: "JOIN-2345-6789-ABCD" });
+  await denied(anon, "my_pending_invitations", {});
+  await denied(anon, "accept_invitation_code", { p_code: "JOIN-2345-6789-ABCD", p_display_name: "Anon" });
+  await denied(anon, "accept_account_invitation", { p_id: crypto.randomUUID(), p_display_name: "Anon" });
+  await denied(anon, "decline_invitation", { p_id: crypto.randomUUID() });
+
+  const [inviteeA, inviteeB, inviteeC, prober] = await Promise.all([
+    user("ef-a"),
+    user("ef-b"),
+    user("ef-c"),
+    user("ef-prober"),
+  ]);
+
+  // Concurrent my_personal_code() calls for a fresh account (no profile yet) converge on one code.
+  const codesA = await Promise.all([
+    ok(inviteeA.client, "my_personal_code", {}),
+    ok(inviteeA.client, "my_personal_code", {}),
+  ]);
+  assert.equal(codesA[0], codesA[1]);
+  assert.match(codesA[0], /^POOL-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/);
+  assert.equal(
+    sql(`select code_digest = extensions.digest(replace('${codesA[0]}', '-', ''), 'sha256') from public.personal_codes where user_id = '${inviteeA.id}';`),
+    "t",
+  );
+
+  // Personal code cannot act as a join grant.
+  await denied(inviteeB.client, "invitation_preview_code", { p_code: codesA[0] }, "PT400");
+  await denied(inviteeB.client, "accept_invitation_code", { p_code: codesA[0], p_display_name: "Steal" }, "PT400");
+
+  // Flow 1: Shareable code + link authorization, preview, normalization, expiry, revocation, and race.
+  await denied(other.client, "create_shareable_invitation", { p_kind: "guardian", p_scope_id: family }, "PT404");
+  await denied(other.client, "create_shareable_invitation", { p_kind: "circle", p_scope_id: circle }, "PT404");
+
+  const [shareRevoked] = await ok(owner.client, "create_shareable_invitation", { p_kind: "guardian", p_scope_id: family });
+  assert.match(shareRevoked.token, /^[a-f0-9]{64}$/);
+  assert.match(shareRevoked.code, /^JOIN-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/);
+  const listBeforeRevoke = await ok(owner.client, "list_invitations", { p_kind: "guardian", p_scope_id: family });
+  const shareListed = listBeforeRevoke.find((row) => row.id === shareRevoked.invitation_id);
+  assert.equal(shareListed.delivery_mode, "shareable");
+  assert.equal(shareListed.email, null);
+  assert.ok(!Object.hasOwn(shareListed, "code") && !Object.hasOwn(shareListed, "code_digest"));
+
+  // Normalized exact code input works; partial input is denied.
+  const normalizedInput = `  ${shareRevoked.code.toLowerCase().replaceAll("-", " ")}  `;
+  const previewCode = (await ok(inviteeA.client, "invitation_preview_code", { p_code: normalizedInput }))[0];
+  assert.equal(previewCode.status, "ok");
+  assert.equal(previewCode.kind, "guardian");
+  assert.equal(previewCode.scope_name, "Oak family");
+  assert.equal(previewCode.inviter_name, "Oak owner");
+
+  const previewLink = (await ok(inviteeA.client, "invitation_preview", { p_token: shareRevoked.token }))[0];
+  assert.equal(previewLink.kind, "guardian");
+  assert.equal(previewLink.scope_name, "Oak family");
+  assert.equal(previewLink.inviter_name, "Oak owner");
+
+  await denied(inviteeA.client, "invitation_preview_code", { p_code: shareRevoked.code.slice(0, 10) }, "PT400");
+
+  // Revoke invalidates both code and link.
+  await ok(owner.client, "revoke_invitation", { p_id: shareRevoked.invitation_id });
+  assert.equal((await ok(inviteeA.client, "invitation_preview_code", { p_code: shareRevoked.code }))[0].status, "expired_or_used");
+  await denied(inviteeA.client, "invitation_preview", { p_token: shareRevoked.token }, "PT410");
+  await denied(inviteeA.client, "accept_invitation_code", { p_code: shareRevoked.code, p_display_name: "Late" }, "PT410");
+
+  // Expired shareable invite fails both preview and accept.
+  const [shareExpired] = await ok(owner.client, "create_shareable_invitation", { p_kind: "guardian", p_scope_id: family });
+  sql(`update public.invitations set created_at = now() - interval '8 days', expires_at = now() - interval '1 day' where id = '${shareExpired.invitation_id}';`);
+  assert.equal((await ok(inviteeA.client, "invitation_preview_code", { p_code: shareExpired.code }))[0].status, "expired_or_used");
+  await denied(inviteeA.client, "accept_invitation", { p_token: shareExpired.token, p_display_name: "Late" }, "PT410");
+
+  // Concurrent race between code acceptance and link acceptance on one single-use shareable circle invite (create-family-on-accept).
+  const [shareCircle] = await ok(owner.client, "create_shareable_invitation", { p_kind: "circle", p_scope_id: circle });
+  const raceResults = await Promise.all([
+    inviteeA.client.rpc("accept_invitation_code", { p_code: shareCircle.code, p_new_family_name: "Race Share Family A", p_display_name: "Adult A" }),
+    inviteeB.client.rpc("accept_invitation", { p_token: shareCircle.token, p_new_family_name: "Race Share Family B", p_display_name: "Adult B" }),
+  ]);
+  assert.equal(raceResults.filter((r) => !r.error).length, 1);
+  assert.equal(raceResults.find((r) => r.error).error.code, "PT410");
+  assert.equal(sql(`select count(*) from public.families where name in ('Race Share Family A', 'Race Share Family B');`), "1");
+
+  // Bounded attempts on shareable code lookup (10 misses allowed, 11th rate-limited PT429).
+  for (let i = 0; i < 10; i++) {
+    const miss = (await ok(prober.client, "invitation_preview_code", { p_code: "JOIN-2222-3333-4444" }))[0];
+    assert.equal(miss.status, "unavailable");
+  }
+  await denied(prober.client, "invitation_preview_code", { p_code: "JOIN-2222-3333-4444" }, "PT429");
+  await denied(prober.client, "accept_invitation_code", { p_code: "JOIN-2222-3333-4444", p_display_name: "Prober" }, "PT429");
+
+  // Flow 2: Personal code -> in-app invitation, rotation, duplicate/self checks, isolation, concurrent acceptance.
+  const codeC = await ok(inviteeC.client, "my_personal_code", {});
+  const oldCodeC = codeC;
+  const rotatedCodeC = await ok(inviteeC.client, "rotate_personal_code", {});
+  assert.notEqual(rotatedCodeC, oldCodeC);
+  // Old code no longer resolves after rotation.
+  const staleRes = (await ok(owner.client, "create_personal_code_invitation", {
+    p_kind: "guardian", p_scope_id: family, p_personal_code: oldCodeC,
+  }))[0];
+  assert.equal(staleRes.status, "not_found");
+
+  // Self-invite and unauthorized sender are rejected.
+  const ownerCode = await ok(owner.client, "my_personal_code", {});
+  await denied(owner.client, "create_personal_code_invitation", { p_kind: "guardian", p_scope_id: family, p_personal_code: ownerCode }, "PT400", "self_invite");
+  await denied(other.client, "create_personal_code_invitation", { p_kind: "guardian", p_scope_id: family, p_personal_code: rotatedCodeC }, "PT404");
+
+  // Exact normalized input succeeds without exposing email/profile directory.
+  const createdPersonal = (await ok(owner.client, "create_personal_code_invitation", {
+    p_kind: "guardian", p_scope_id: family, p_personal_code: rotatedCodeC.toLowerCase().replaceAll("-", " "),
+  }))[0];
+  assert.equal(createdPersonal.status, "created");
+  assert.deepEqual(Object.keys(createdPersonal).sort(), ["invitation_id", "status"]);
+
+  // Duplicate pending account invite is rejected (PT409 already_invited).
+  await denied(owner.client, "create_personal_code_invitation", {
+    p_kind: "guardian", p_scope_id: family, p_personal_code: rotatedCodeC,
+  }, "PT409", "already_invited");
+
+  // Recipient sees invite in my_pending_invitations(); unrelated users do not.
+  const pendingC = await ok(inviteeC.client, "my_pending_invitations", {});
+  assert.equal(pendingC.length, 1);
+  assert.equal(pendingC[0].id, createdPersonal.invitation_id);
+  assert.equal(pendingC[0].scope_name, "Oak family");
+  assert.equal(pendingC[0].inviter_name, "Oak owner");
+  assert.deepEqual(await ok(prober.client, "my_pending_invitations", {}), []);
+  await denied(prober.client, "accept_account_invitation", { p_id: createdPersonal.invitation_id, p_display_name: "Wrong" }, "PT404");
+  await denied(prober.client, "decline_invitation", { p_id: createdPersonal.invitation_id }, "PT404");
+
+  // Concurrent acceptance of account invitation commits once and blocks replay.
+  const acctRace = await Promise.all([
+    inviteeC.client.rpc("accept_account_invitation", { p_id: createdPersonal.invitation_id, p_display_name: "Invitee C" }),
+    inviteeC.client.rpc("accept_account_invitation", { p_id: createdPersonal.invitation_id, p_display_name: "Invitee C" }),
+  ]);
+  assert.equal(acctRace.filter((r) => !r.error).length, 1);
+  assert.equal(acctRace.find((r) => r.error).error.code, "PT410");
+  assert.equal(sql(`select count(*) from public.family_members where user_id = '${inviteeC.id}' and removed_at is null;`), "1");
+
+  // Removal revokes pending account invitation for removed member.
+  const codeAnother = await ok(prober.client, "my_personal_code", {});
+  const [declineInvite] = await ok(owner.client, "create_personal_code_invitation", {
+    p_kind: "guardian", p_scope_id: family, p_personal_code: codeAnother,
+  });
+  await ok(prober.client, "decline_invitation", { p_id: declineInvite.invitation_id });
+  assert.deepEqual(await ok(prober.client, "my_pending_invitations", {}), []);
+  await denied(prober.client, "accept_account_invitation", { p_id: declineInvite.invitation_id, p_display_name: "Declined" }, "PT410");
+
+  // Bounded personal code lookup attempts (10 misses total including staleRes above -> 9 more then 429).
+  for (let i = 0; i < 9; i++) {
+    const miss = (await ok(owner.client, "create_personal_code_invitation", {
+      p_kind: "guardian", p_scope_id: family, p_personal_code: "POOL-2222-3333-4444",
+    }))[0];
+    assert.equal(miss.status, "not_found");
+  }
+  await denied(owner.client, "create_personal_code_invitation", {
+    p_kind: "guardian", p_scope_id: family, p_personal_code: "POOL-2222-3333-4444",
+  }, "PT429");
+
+  // Bounded rotation (4 more after the 1 above -> 5 total, 6th denied PT429).
+  for (let i = 0; i < 4; i++) await ok(inviteeC.client, "rotate_personal_code", {});
+  await denied(inviteeC.client, "rotate_personal_code", {}, "PT429");
+
+  // Bounded pending invitations per scope (25 active pending limit).
+  const issuer = await user("ef-issuer");
+  const issuerFam = await ok(issuer.client, "create_family", { p_name: "Issuer family", p_display_name: "Issuer" });
+  for (let i = 0; i < 25; i++) {
+    await ok(issuer.client, "create_shareable_invitation", { p_kind: "guardian", p_scope_id: issuerFam });
+  }
+  await denied(issuer.client, "create_shareable_invitation", { p_kind: "guardian", p_scope_id: issuerFam }, "PT429", "too_many_pending");
 }
