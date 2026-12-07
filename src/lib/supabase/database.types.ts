@@ -699,6 +699,18 @@ isOneToOne: false
 "revoke_own_consent":
 { Args: { "p_child_ids": (string)[],"p_family_id": string,"p_id": string,"p_revision": number }; Returns: string
                            },
+"ride_map_snapshot":
+{ Args: { "p_render"?: boolean,"p_ride_id": string }; Returns: Json
+                           },
+"ride_map_start":
+{ Args: { "p_ride_id": string,"p_share_id": string }; Returns: undefined
+                           },
+"ride_map_stop":
+{ Args: { "p_ride_id": string,"p_share_id": string }; Returns: undefined
+                           },
+"ride_map_update":
+{ Args: { "p_accuracy": number,"p_latitude": number,"p_longitude": number,"p_observed_at": string,"p_ride_id": string,"p_share_id": string }; Returns: undefined
+                           },
 "ride_offer":
 { Args: { "p_id": string }; Returns: {
               "can_cancel": boolean,"cancelled_at": string,"circle_id": string,"destination_summary": string,"direction": string,"ends_at": string,"family_id": string,"id": string,"pickup_summary": string,"revision": number,"starts_at": string,"status": string,"timezone": string
