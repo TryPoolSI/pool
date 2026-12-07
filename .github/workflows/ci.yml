@@ -67,7 +67,8 @@ jobs:
     name: ios
     # Use the Intel pool to avoid hosted Apple Silicon capacity cancellations.
     runs-on: macos-26-intel
-    timeout-minutes: 45
+    # A cold Intel build can take most of an hour before the simulator smoke test.
+    timeout-minutes: 65
     env:
       EXPO_NO_DOTENV: "1"
       EXPO_NO_TELEMETRY: "1"
