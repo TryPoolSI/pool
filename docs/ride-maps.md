@@ -37,6 +37,15 @@ At that cadence a viewer can request up to 60 basemaps per hour while the map re
 
 With the function running and no Mapbox token, participants can opt into sharing and see names and freshness in the text list. The map and ETA show the missing configuration state. Repo verification uses simulated provider responses and real disposable Supabase sessions, so it can also run before signup.
 
+## Release checklist for ride-map privacy changes
+
+The web deployment does not apply Supabase migrations or deploy the `ride-map` Edge Function. Treat the web release, database, and function as separate checks. Before enabling location sharing for real rides:
+
+- In the intended Supabase project, verify that the initial ride-map migration and `20261207011657_revoke_ride_map_shares_on_membership_loss` are recorded. Confirm the revocation triggers for guardian removal, circle removal, and ride withdrawal are enabled. Do not apply unrelated pending migrations as part of a ride-map-only rollout.
+- Deploy only `ride-map` from the reviewed release commit using the command above. Keep JWT verification enabled, keep the existing project secrets, and compare the deployed source against that commit. The handler must recheck that the driver is still sharing immediately before requesting directions.
+- In staging, use two adult test accounts and a synthetic route. Confirm stop-sharing removes the pin on refresh, and that leaving and rejoining requires fresh opt-in. With Mapbox configured, verify the ETA while the driver is sharing, and confirm routing is skipped when sharing stops during the geocoding step. Use the disposable test harness for the simulated timing case.
+- Record the migration version, deployed function version, and test result in the release notes. A green web deploy alone does not clear this checklist.
+
 ```sh
 npm test
 npm run test:db
