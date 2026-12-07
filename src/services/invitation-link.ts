@@ -6,6 +6,34 @@ const listeners = new Set<(value: string) => void>();
 let currentLink: string | undefined;
 let writes = Promise.resolve();
 
+const CODE_BODY = "[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}";
+const INVITATION_CODE_RE = new RegExp(`^JOIN${CODE_BODY}$`);
+const PERSONAL_CODE_RE = new RegExp(`^POOL${CODE_BODY}$`);
+
+function formatCode(prefix: "JOIN" | "POOL", compact: string) {
+  return `${prefix}-${compact.slice(4, 8)}-${compact.slice(8, 12)}-${compact.slice(12, 16)}`;
+}
+
+export function normalizeInvitationCode(value: string): string | null {
+  const compact = value.trim().replace(/[\s-]+/g, "").toUpperCase();
+  return INVITATION_CODE_RE.test(compact) ? formatCode("JOIN", compact) : null;
+}
+
+export function normalizePersonalCode(value: string): string | null {
+  const compact = value.trim().replace(/[\s-]+/g, "").toUpperCase();
+  return PERSONAL_CODE_RE.test(compact) ? formatCode("POOL", compact) : null;
+}
+
+export function looksLikePersonalCode(value: string): boolean {
+  const compact = value.trim().replace(/[\s-]+/g, "").toUpperCase();
+  return PERSONAL_CODE_RE.test(compact);
+}
+
+export type InvitationParts =
+  | { kind: "guardian" | "circle"; token: string }
+  | { token: string }
+  | { code: string };
+
 function invitationUrl(value: string) {
   try {
     const url = new URL(value.trim());
@@ -26,19 +54,50 @@ export function isInvitationLink(value: string) {
   return Boolean(invitationUrl(value)?.hash);
 }
 
-export function invitationParts(value: string) {
+export function invitationParts(value: string): InvitationParts | null {
   const url = invitationUrl(value);
-  if (!url || url.search || url.username || url.password) return null;
-  const query = new URLSearchParams(url.hash.slice(1));
-  const kind = query.get("kind");
-  const token = query.get("token");
-  return (kind === "guardian" || kind === "circle") &&
-    token &&
-    /^[a-f0-9]{64}$/.test(token) &&
-    query.getAll("kind").length === 1 &&
-    query.getAll("token").length === 1
-    ? { kind, token }
-    : null;
+  if (url) {
+    if (url.search || url.username || url.password) return null;
+    const query = new URLSearchParams(url.hash.slice(1));
+    const kind = query.get("kind");
+    const token = query.get("token");
+    const code = query.get("code");
+    if (
+      (kind === "guardian" || kind === "circle") &&
+      token &&
+      /^[a-f0-9]{64}$/.test(token) &&
+      query.getAll("kind").length === 1 &&
+      query.getAll("token").length === 1 &&
+      !query.has("code")
+    )
+      return { kind, token };
+    if (
+      !query.has("kind") &&
+      !query.has("code") &&
+      token &&
+      /^[a-f0-9]{64}$/.test(token) &&
+      query.getAll("token").length === 1
+    )
+      return { token };
+    if (
+      !query.has("kind") &&
+      !query.has("token") &&
+      code &&
+      query.getAll("code").length === 1
+    ) {
+      const normalized = normalizeInvitationCode(code);
+      return normalized ? { code: normalized } : null;
+    }
+    return null;
+  }
+  const code = normalizeInvitationCode(value);
+  return code ? { code } : null;
+}
+
+export function invitationKey(parts: InvitationParts) {
+  return "token" in parts
+    ? `${"kind" in parts ? parts.kind : "shareable"}:${parts.token}`
+    : `code:${parts.code}`;
 }
 
 export function onInvitation(callback: (value: string) => void) {
@@ -57,10 +116,17 @@ export function onInvitation(callback: (value: string) => void) {
   };
 }
 
+function storedInvitationValue(value: string) {
+  const parts = invitationParts(value);
+  if (!parts) return "";
+  return "code" in parts ? parts.code : value.trim();
+}
+
 function saveInvitation(link: string) {
-  currentLink = link;
+  const value = storedInvitationValue(link);
+  currentLink = value;
   const write = writes.then(async () => {
-    if (invitationParts(link)) await storage.setItem(key, link);
+    if (value) await storage.setItem(key, value);
     else await storage.removeItem(key);
   });
   writes = write.catch(() => {});
@@ -68,8 +134,9 @@ function saveInvitation(link: string) {
 }
 
 export function rememberInvitation(value: string) {
-  const link = value.trim();
-  const write = saveInvitation(link);
+  const stored = storedInvitationValue(value);
+  const link = stored || value.trim();
+  const write = saveInvitation(value);
   listeners.forEach((callback) => callback(link));
   return write;
 }
@@ -80,8 +147,15 @@ export async function pendingInvitation() {
   return invitationParts(link) ? link : "";
 }
 
-export async function forgetInvitation(token: string) {
+export async function forgetInvitation(tokenOrCode: string) {
   const stored = await pendingInvitation();
   const link = currentLink ?? stored;
-  if (invitationParts(link)?.token === token) await saveInvitation("");
+  const parts = invitationParts(link);
+  if (!parts) return;
+  if (
+    ("token" in parts && parts.token === tokenOrCode) ||
+    ("code" in parts && parts.code === normalizeInvitationCode(tokenOrCode))
+  ) {
+    await saveInvitation("");
+  }
 }

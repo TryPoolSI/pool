@@ -146,6 +146,7 @@ export async function invitation(page, email, kind) {
     exact: true,
   });
   if (await another.isVisible()) await another.click();
+  await dialog.getByRole("radio", { name: "Email", exact: true }).click();
   await dialog.getByLabel("Their email", { exact: true }).fill(email);
   await dialog
     .getByRole("button", { name: "Create invitation", exact: true })

@@ -11,6 +11,10 @@ import {
   invitationHeading,
   expectToast,
   submitSignIn,
+  fillSignup,
+  submitSignup,
+  authMail,
+  closeAction,
 } from "./helpers.mjs";
 import { test, expect } from "@playwright/test";
 
@@ -326,7 +330,7 @@ test("Profile retries a failed membership read and creates directly into My fami
     ).toBeVisible();
     await expect(
       page.getByRole("link", {
-        name: "Join with an invitation link",
+        name: "Join with an invitation code or link",
         exact: true,
       }),
     ).toBeVisible();
@@ -388,10 +392,15 @@ test("a copied guardian link survives sign-in and account switching", async ({
     expect(copied).toBe(link);
 
     await recipient.page
-      .getByRole("link", { name: "Join with an invitation link", exact: true })
+      .getByRole("link", {
+        name: "Join with an invitation code or link",
+        exact: true,
+      })
       .click();
     await expect(recipient.page).toHaveURL(/\/app\/invitations$/);
-    const field = recipient.page.getByLabel("Invitation link", { exact: true });
+    const field = recipient.page.getByLabel("Invitation code or link", {
+      exact: true,
+    });
     const check = recipient.page.getByRole("button", {
       name: "Check invitation",
       exact: true,
@@ -399,7 +408,7 @@ test("a copied guardian link survives sign-in and account switching", async ({
     await field.fill("https://example.test/app/rides/new#invalid");
     await check.click();
     await expect(recipient.page.getByRole("alert")).toContainText(
-      "That isn’t a full Pool invitation link.",
+      "That isn’t a valid Pool invitation code or link.",
     );
     await expect(joinButton(recipient.page)).toHaveCount(0);
     // A complete link is checked as soon as it is pasted.
@@ -415,19 +424,19 @@ test("a copied guardian link survives sign-in and account switching", async ({
     const page = await signedOut.newPage();
     await page.goto("/sign-in");
     await page
-      .getByRole("button", { name: "Have an invitation link?" })
+      .getByRole("button", { name: "Have an invitation code or link?" })
       .click();
-    await page.getByLabel("Invitation link").fill(copied);
-    await page.getByRole("button", { name: "Use invitation link" }).click();
+    await page.getByLabel("Invitation code or link").fill(copied);
+    await page.getByRole("button", { name: "Use invitation" }).click();
     await expect(
       page.getByText("Sign in with the email address on your invitation."),
     ).toBeVisible();
     await submitSignIn(page, wrong.email);
     await expect(page).toHaveURL(/\/app\/invitations$/);
     await expect(page.getByRole("alert")).toContainText(invitationNotFound);
-    await expect(page.getByLabel("Invitation link", { exact: true })).toHaveValue(
-      copied,
-    );
+    await expect(
+      page.getByLabel("Invitation code or link", { exact: true }),
+    ).toHaveValue(copied);
     await expect(
       page.getByText(`You’re signed in as ${wrong.email}.`, { exact: false }),
     ).toBeVisible();
@@ -499,5 +508,304 @@ test("an adult can create their own family while accepting a circle invitation",
     ).toContainText("Organizer");
   } finally {
     await Promise.all([owner.context.close(), recipient.context.close()]);
+  }
+});
+
+test("shareable invitation code and link work without email through signup, sign-in, inviter attribution, revocation, and circle join", async ({
+  browser,
+}) => {
+  const owner = await account(browser, "share-owner");
+  const other = await account(browser, "share-other");
+  const signedOut = await browser.newContext();
+  try {
+    const ownerFamilyUrl = await family(
+      owner.page,
+      "Pine share family",
+      "Pine owner",
+    );
+    await family(other.page, "Cedar share family", "Cedar owner");
+    const circleUrl = await createCircle(owner.page, "Pine circle");
+
+    // 1. Create a shareable guardian code & link (no recipient email required).
+    await visit(owner.page, ownerFamilyUrl);
+    const guardDialog = await openAction(owner.page, "Invite a guardian");
+    await guardDialog
+      .getByRole("button", { name: "Create code & link", exact: true })
+      .click();
+    const guardCode = await guardDialog
+      .getByLabel("Invitation code", { exact: true })
+      .inputValue();
+    const guardLink = await guardDialog
+      .getByLabel("Invitation link", { exact: true })
+      .inputValue();
+    expect(guardCode).toMatch(/^JOIN-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}-/);
+    const parsedUrl = new URL(guardLink, "http://localhost:3100");
+    expect(parsedUrl.search).toBe("");
+    expect(parsedUrl.hash).toMatch(/^#token=[a-f0-9]{64}$/);
+    // Public link/URL does not expose family, circle, or inviter details.
+    expect(guardLink).not.toContain("Pine");
+    expect(guardLink).not.toContain(owner.email);
+
+    await owner.context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await guardDialog
+      .getByRole("button", { name: "Copy code", exact: true })
+      .click();
+    await expect(
+      guardDialog.getByRole("button", { name: "Code copied", exact: true }),
+    ).toBeVisible();
+    expect(
+      await owner.page.evaluate(() => navigator.clipboard.readText()),
+    ).toBe(guardCode);
+    await closeAction(owner.page, "Invite a guardian");
+
+    // 2. Signed-out newcomer enters the code on Sign in, finishes normal signup, and explicitly accepts.
+    const signupPage = await signedOut.newPage();
+    await signupPage.goto("/sign-in");
+    await signupPage
+      .getByRole("button", { name: "Have an invitation code or link?" })
+      .click();
+    await signupPage
+      .getByLabel("Invitation code or link")
+      .fill(guardCode.toLowerCase().replaceAll("-", " "));
+    await signupPage.getByRole("button", { name: "Use invitation" }).click();
+    await expect(
+      signupPage.getByText("Sign in with your Pool account to open this invitation."),
+    ).toBeVisible();
+    await signupPage.getByRole("link", { name: "Create an adult account" }).click();
+
+    const newcomerEmail = `pool-share-new-${crypto.randomUUID()}@example.test`;
+    await fillSignup(signupPage, newcomerEmail);
+    await submitSignup(signupPage);
+    await expect(signupPage.getByRole("status")).toContainText("Check your email");
+    const mail = await authMail(newcomerEmail, "signup");
+    const confirmPage = await signedOut.newPage();
+    await confirmPage.goto(mail.link);
+    await confirmPage
+      .getByRole("button", { name: "Confirm email", exact: true })
+      .click();
+    await expect(confirmPage.getByRole("status")).toHaveText(
+      "Email confirmed. Sign in to continue.",
+    );
+    await confirmPage.close();
+
+    await signupPage.getByRole("link", { name: "sign in", exact: true }).click();
+    await submitSignIn(signupPage, newcomerEmail);
+    await expect(signupPage).toHaveURL(/\/app\/invitations$/);
+    await expect(
+      signupPage.getByRole("heading", { name: "Join family: Pine share family" }),
+    ).toBeVisible();
+    await expect(signupPage.getByText("Invited by Pine owner")).toBeVisible();
+    await joinInvitation(signupPage, "Pine share family", {
+      display: "Pine newcomer",
+    });
+    await expectToast(signupPage, "You joined Pine share family");
+    await expect(signupPage).toHaveURL(ownerFamilyUrl);
+
+    // 3. Create two shareable circle invites, revoke one, and redeem the other by opening its link.
+    await visit(owner.page, circleUrl);
+    const revDialog = await openAction(owner.page, "Invite a family");
+    await revDialog
+      .getByRole("button", { name: "Create code & link", exact: true })
+      .click();
+    const revokedCode = await revDialog
+      .getByLabel("Invitation code", { exact: true })
+      .inputValue();
+    await closeAction(owner.page, "Invite a family");
+
+    await refresh(owner.page);
+    const pendingShare = owner.page
+      .getByRole("list", { name: "Pending invitations" })
+      .getByRole("listitem")
+      .filter({ hasText: "Shareable code & link" })
+      .first();
+    await expect(pendingShare).toBeVisible();
+    const revokeDialog = await openAction(
+      owner.page,
+      "Revoke invitation",
+      pendingShare.getByRole("button", { name: "Revoke", exact: true }),
+    );
+    await revokeDialog
+      .getByRole("button", { name: "Revoke invitation", exact: true })
+      .click();
+    await expectToast(owner.page, "Invitation revoked");
+
+    // Revoked code cannot be accepted.
+    await visit(other.page, "/app/invitations");
+    await other.page
+      .getByLabel("Invitation code or link", { exact: true })
+      .fill(revokedCode);
+    await other.page
+      .getByRole("button", { name: "Check invitation", exact: true })
+      .click();
+    await expect(other.page.getByRole("alert")).toContainText(
+      "expired, was revoked or was already used",
+    );
+
+    // Fresh shareable circle link works for another family owner.
+    const liveDialog = await openAction(owner.page, "Invite a family");
+    await liveDialog
+      .getByRole("button", { name: "Create code & link", exact: true })
+      .click();
+    const circleLink = await liveDialog
+      .getByLabel("Invitation link", { exact: true })
+      .inputValue();
+    await closeAction(owner.page, "Invite a family");
+
+    await openAndCheck(other.page, circleLink);
+    await expect(
+      other.page.getByRole("heading", { name: "Join circle: Pine circle" }),
+    ).toBeVisible();
+    await expect(other.page.getByText("Invited by Pine owner")).toBeVisible();
+    await joinInvitation(other.page, "Pine circle");
+    await expectToast(other.page, "You joined Pine circle");
+    await visit(other.page, circleUrl);
+    await expect(
+      families(other.page).getByText("Cedar share family", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await Promise.all([
+      owner.context.close(),
+      other.context.close(),
+      signedOut.close(),
+    ]);
+  }
+});
+
+test("personal codes create addressed in-app invitations with explicit acceptance, create-family-on-accept, and no grant leakage", async ({
+  browser,
+}) => {
+  const owner = await account(browser, "pc-owner");
+  const guardianCandidate = await account(browser, "pc-guardian");
+  const circleCandidate = await account(browser, "pc-circle");
+  try {
+    const ownerFamilyUrl = await family(
+      owner.page,
+      "Maple personal family",
+      "Maple owner",
+    );
+    const circleUrl = await createCircle(owner.page, "Maple circle");
+
+    // 1. Recipient without a family finds their personal code on Profile.
+    const guardianPersonalCode = await guardianCandidate.page
+      .getByLabel("Personal code", { exact: true })
+      .inputValue();
+    expect(guardianPersonalCode).toMatch(
+      /^POOL-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/,
+    );
+
+    // Personal code cannot be redeemed directly as an invitation code.
+    await visit(guardianCandidate.page, "/app/invitations");
+    await guardianCandidate.page
+      .getByLabel("Invitation code or link", { exact: true })
+      .fill(guardianPersonalCode);
+    await guardianCandidate.page
+      .getByRole("button", { name: "Check invitation", exact: true })
+      .click();
+    await expect(guardianCandidate.page.getByRole("alert")).toContainText(
+      "personal code, not an invitation code",
+    );
+
+    // 2. Family owner enters recipient's personal code to send an in-app guardian invitation.
+    await visit(owner.page, ownerFamilyUrl);
+    const inviteDialog = await openAction(owner.page, "Invite a guardian");
+    await inviteDialog
+      .getByRole("radio", { name: "Personal code", exact: true })
+      .click();
+    await inviteDialog
+      .getByLabel("Their personal code", { exact: true })
+      .fill(guardianPersonalCode.toLowerCase().replaceAll("-", " "));
+    await inviteDialog
+      .getByRole("button", { name: "Send invitation", exact: true })
+      .click();
+    await expect(inviteDialog.getByRole("status")).toContainText(
+      "Invitation sent. They’ll see it next time they open Pool",
+    );
+    await closeAction(owner.page, "Invite a guardian");
+    await refresh(owner.page);
+    await expect(
+      owner.page
+        .getByRole("list", { name: "Pending invitations" })
+        .getByRole("listitem")
+        .filter({
+          hasText: `Personal code ••••${guardianPersonalCode.slice(-4)}`,
+        }),
+    ).toBeVisible();
+
+    // 3. Recipient sees the pending invitation notice on Profile, opens Invitations, and explicitly accepts.
+    await visit(guardianCandidate.page, "/app/profile");
+    await expect(
+      guardianCandidate.page.getByText("You have 1 invitation waiting in Pool."),
+    ).toBeVisible();
+    await guardianCandidate.page
+      .getByRole("link", { name: "Review invitation", exact: true })
+      .click();
+    await expect(guardianCandidate.page).toHaveURL(/\/app\/invitations$/);
+    const inbox = guardianCandidate.page.getByRole("region", {
+      name: "Invitations for you",
+    });
+    await expect(
+      inbox.getByRole("heading", { name: "Join family: Maple personal family" }),
+    ).toBeVisible();
+    await expect(inbox.getByText("Invited by Maple owner")).toBeVisible();
+    await inbox
+      .getByLabel("Your name", { exact: true })
+      .fill("Maple guardian");
+    await inbox
+      .getByRole("button", { name: "Join Maple personal family", exact: true })
+      .click();
+    await expectToast(guardianCandidate.page, "You joined Maple personal family");
+    await expect(guardianCandidate.page).toHaveURL(ownerFamilyUrl);
+
+    // 4. Circle coordinator invites another familyless adult via personal code; recipient creates family on accept.
+    const circlePersonalCode = await circleCandidate.page
+      .getByLabel("Personal code", { exact: true })
+      .inputValue();
+    await visit(owner.page, circleUrl);
+    const circleInviteDialog = await openAction(owner.page, "Invite a family");
+    await circleInviteDialog
+      .getByRole("radio", { name: "Personal code", exact: true })
+      .click();
+    await circleInviteDialog
+      .getByLabel("Their personal code", { exact: true })
+      .fill(circlePersonalCode);
+    await circleInviteDialog
+      .getByRole("button", { name: "Send invitation", exact: true })
+      .click();
+    await expect(circleInviteDialog.getByRole("status")).toContainText(
+      "Invitation sent.",
+    );
+    await closeAction(owner.page, "Invite a family");
+
+    await visit(circleCandidate.page, "/app/invitations");
+    const circleInbox = circleCandidate.page.getByRole("region", {
+      name: "Invitations for you",
+    });
+    await expect(
+      circleInbox.getByRole("heading", { name: "Join circle: Maple circle" }),
+    ).toBeVisible();
+    await expect(circleInbox.getByText("Invited by Maple owner")).toBeVisible();
+    await circleInbox
+      .getByLabel("Your name", { exact: true })
+      .fill("Birch adult");
+    await circleInbox
+      .getByLabel("Family name", { exact: true })
+      .fill("Birch family");
+    await circleInbox
+      .getByRole("button", { name: "Join Maple circle", exact: true })
+      .click();
+    await expectToast(circleCandidate.page, "You joined Maple circle");
+    await expect(circleCandidate.page.getByRole("heading", { level: 1 })).toHaveText(
+      "Birch family",
+    );
+    await visit(circleCandidate.page, circleUrl);
+    await expect(
+      families(circleCandidate.page).getByText("Birch family", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await Promise.all([
+      owner.context.close(),
+      guardianCandidate.context.close(),
+      circleCandidate.context.close(),
+    ]);
   }
 });

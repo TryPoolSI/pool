@@ -3,6 +3,9 @@ import {
   forgetInvitation,
   rememberInvitation,
   pendingInvitation,
+  normalizeInvitationCode,
+  normalizePersonalCode,
+  looksLikePersonalCode,
 } from "@/services/invitation-link";
 import * as SecureStore from "expo-secure-store";
 beforeEach(() => {
@@ -46,5 +49,31 @@ test("accepting one invitation leaves a newer native link available", async () =
   expect(await pendingInvitation()).toBe(next);
   expect(invitationParts(next)).toEqual({ kind: "circle", token: nextToken });
   await forgetInvitation(nextToken);
+  expect(await pendingInvitation()).toBe("");
+});
+
+test("shareable token links and normalized JOIN codes round-trip without treating personal codes as invites", async () => {
+  const token = "c".repeat(64);
+  const shareableLink = `https://pool.invalid/app/invitations#token=${token}`;
+  expect(invitationParts(shareableLink)).toEqual({ token });
+  expect(normalizeInvitationCode("  join 7k9m-p2wx q4tr ")).toBe(
+    "JOIN-7K9M-P2WX-Q4TR",
+  );
+  expect(normalizeInvitationCode("JOIN-7K9M-P2WX")).toBeNull();
+  expect(normalizeInvitationCode("JOIN-0K9M-P2WX-Q4TR")).toBeNull();
+  expect(invitationParts("join 7k9m p2wx q4tr")).toEqual({
+    code: "JOIN-7K9M-P2WX-Q4TR",
+  });
+
+  // Personal codes normalize cleanly but are never accepted as invitation join grants.
+  expect(normalizePersonalCode(" pool 8n3v k5rt w9hy ")).toBe(
+    "POOL-8N3V-K5RT-W9HY",
+  );
+  expect(looksLikePersonalCode("POOL-8N3V-K5RT-W9HY")).toBe(true);
+  expect(invitationParts("POOL-8N3V-K5RT-W9HY")).toBeNull();
+
+  await rememberInvitation("join 7k9m p2wx q4tr");
+  expect(await pendingInvitation()).toBe("JOIN-7K9M-P2WX-Q4TR");
+  await forgetInvitation("JOIN-7K9M-P2WX-Q4TR");
   expect(await pendingInvitation()).toBe("");
 });

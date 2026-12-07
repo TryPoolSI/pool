@@ -3,6 +3,7 @@ import * as UI from "@/ui/elements";
 import { createScreen } from "@/ui/remote";
 import Link from "@/ui/link";
 import { familyPath, useActiveFamily } from "@/services/active-family";
+import { usePendingAccountInvitations } from "@/services/invitations";
 import { FamilyMembershipStatus } from "./family-membership-status";
 import { PageHeading, EmptyState, Icon } from "./presentation";
 import { colors } from "@/ui/styles";
@@ -36,9 +37,25 @@ const Home = createScreen(loadApplication, ({ circles }) => (
 
 function HomeContent({ circles }: { circles: { id: string; name: string }[] }) {
   const { data: family } = useActiveFamily();
+  const pendingInvitations = usePendingAccountInvitations();
+  const pendingCount = pendingInvitations.data?.length ?? 0;
   return (
     <>
       <PageHeading title="Home">{family?.name}</PageHeading>
+      {pendingCount > 0 && (
+        <UI.Section className="panel">
+          <UI.Heading2>Invitations for you</UI.Heading2>
+          <UI.Paragraph role="status" className="notice attention" style={{ marginTop: 0 }}>
+            {pendingCount === 1
+              ? "You have 1 invitation waiting in Pool."
+              : `You have ${pendingCount} invitations waiting in Pool.`}
+          </UI.Paragraph>
+          <Link className="text-link" href="/app/invitations">
+            Review {pendingCount === 1 ? "invitation" : "invitations"}
+            <Icon name="arrow-right" size={16} color={colors.blue} />
+          </Link>
+        </UI.Section>
+      )}
       {circles.length > 0 && <HomeDriverCoverage circles={circles} />}
       {circles.length > 0 && <RideUpdates />}
       <UI.Section className="panel">
@@ -72,7 +89,7 @@ function HomeContent({ circles }: { circles: { id: string; name: string }[] }) {
           </EmptyState>
         )}
         <Link className="text-link" href="/app/invitations">
-          Have an invitation link?
+          Have an invitation code or link?
           <Icon name="arrow-right" size={16} color={colors.blue} />
         </Link>
       </UI.Section>
