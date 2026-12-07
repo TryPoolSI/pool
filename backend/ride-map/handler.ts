@@ -49,6 +49,14 @@ function expiry(pins: Pin[]) {
     .toISOString();
 }
 
+function snapshotError(status: number) {
+  if (status === 401) return json({ error: "sign_in_required" }, 401);
+  if (status === 403 || status === 404) {
+    return json({ error: "ride_unavailable" }, 404);
+  }
+  return json({ error: "ride_map_unavailable" }, 503);
+}
+
 export function rideMapHandler({
   supabaseUrl,
   publishableKey,
@@ -89,10 +97,9 @@ export function rideMapHandler({
       return json({ error: "invalid_ride" }, 400);
     }
 
-    try {
-      // PostgREST verifies the bearer token and the RPC checks current ride access
-      // before accepting any provider request. No service-role client is used.
-      const access = await fetcher(
+    // Both reads use the viewer's current ride permissions through PostgREST.
+    const readSnapshot = (render: boolean) =>
+      fetcher(
         `${supabaseUrl}/rest/v1/rpc/ride_map_snapshot`,
         {
           method: "POST",
@@ -103,24 +110,63 @@ export function rideMapHandler({
           },
           body: JSON.stringify({
             p_ride_id: rideId,
-            p_render: Boolean(publicToken),
+            p_render: render,
           }),
           signal: AbortSignal.timeout(5_000),
           redirect: "error",
         },
       );
-      if (access.status === 401) {
-        return json({ error: "sign_in_required" }, 401);
-      }
-      if (access.status === 403 || access.status === 404) {
-        return json({ error: "ride_unavailable" }, 404);
-      }
-      if (!access.ok) return json({ error: "ride_map_unavailable" }, 503);
-      const snapshot: RideSnapshot = await access.json();
-      const checkedAt = now();
-      const pins = snapshot.pins.filter((pin) =>
+
+    try {
+      const access = await readSnapshot(Boolean(publicToken));
+      if (!access.ok) return snapshotError(access.status);
+      let snapshot: RideSnapshot = await access.json();
+      const { destination: address, retryAfterSeconds } = snapshot;
+      let checkedAt = now();
+      let pins = snapshot.pins.filter((pin) =>
         Date.parse(pin.expiresAt) > checkedAt
       );
+      let driver = pins.find((pin) => pin.isDriver);
+      let destination: Point | null = null;
+      let eta: { status: string; arrivalAt?: string; expiresAt?: string } | undefined;
+
+      if (provider && publicToken && snapshot.status === "available" &&
+        !retryAfterSeconds && snapshot.enRoute && driver && address) {
+        try {
+          destination = await provider.geocode(address);
+          if (!destination) eta = { status: "destination-unavailable" };
+        } catch {
+          // A geocoding outage still lets the device display the basemap.
+        }
+        if (destination) {
+          // Geocoding can outlast the share. Read the current assignment and
+          // pins without reserving a second render before sending a driver fix.
+          const current = await readSnapshot(false);
+          if (!current.ok) return snapshotError(current.status);
+          snapshot = await current.json();
+          checkedAt = now();
+          pins = snapshot.pins.filter((pin) => Date.parse(pin.expiresAt) > checkedAt);
+          driver = pins.find((pin) => pin.isDriver);
+          if (snapshot.status === "available" && snapshot.enRoute && driver) {
+            try {
+              const duration = await provider.duration([
+                driver.longitude,
+                driver.latitude,
+              ], destination);
+              if (duration !== null && Date.parse(driver.expiresAt) > now()) {
+                eta = {
+                  status: "ready",
+                  arrivalAt: new Date(checkedAt + duration * 1_000).toISOString(),
+                  expiresAt: driver.expiresAt,
+                };
+              }
+            } catch {
+              // A routing outage still lets the device display the basemap.
+            }
+          }
+        }
+      }
+
       const markers = pins.slice(0, 99).map((pin, index) => ({
         label: String(index + 1),
         point: [pin.longitude, pin.latitude] as Point,
@@ -137,7 +183,7 @@ export function rideMapHandler({
         status: snapshot.status,
         checkedAt: new Date(checkedAt).toISOString(),
         pins: people,
-        retryAfterSeconds: snapshot.retryAfterSeconds,
+        retryAfterSeconds,
       };
       const result = (mapStatus: string, etaStatus: string) =>
         json({
@@ -150,50 +196,21 @@ export function rideMapHandler({
         return result("not-configured", "not-configured");
       }
 
-      const driver = pins.find((pin) => pin.isDriver);
       const etaStatus = !snapshot.enRoute
         ? "not-en-route"
         : !driver
         ? "waiting-for-driver"
         : "unavailable";
       if (!markers.length) return result("empty", etaStatus);
-      if (snapshot.retryAfterSeconds > 0) {
+      if (retryAfterSeconds > 0) {
         return result(
           "rate-limited",
           etaStatus === "unavailable" ? "rate-limited" : etaStatus,
         );
       }
 
-      let destination: Point | null = null;
-      let eta: { status: string; arrivalAt?: string; expiresAt?: string } = {
-        status: etaStatus,
-      };
-      if (snapshot.enRoute && driver && snapshot.destination) {
-        try {
-          destination = await provider.geocode(snapshot.destination);
-          if (!destination) {
-            eta = { status: "destination-unavailable" };
-          } else {
-            const duration = await provider.duration([
-              driver.longitude,
-              driver.latitude,
-            ], destination);
-            if (duration !== null && Date.parse(driver.expiresAt) > now()) {
-              eta = {
-                status: "ready",
-                arrivalAt: new Date(checkedAt + duration * 1_000).toISOString(),
-                expiresAt: driver.expiresAt,
-              };
-            }
-          }
-        } catch {
-          // A routing outage still lets the device display the basemap and pins.
-        }
-      } else if (snapshot.enRoute && driver) {
-        eta = { status: "destination-unavailable" };
-      }
       const mapExpiry = expiry(pins.slice(0, markers.length));
-      if (destination) {
+      if (destination && snapshot.enRoute) {
         markers.push({ label: "D", point: destination, isDriver: false });
       }
       const map = Date.parse(mapExpiry) > now()
@@ -203,7 +220,15 @@ export function rideMapHandler({
           ...mapViewport(markers, publicToken),
         }
         : { status: "unavailable" };
-      return json({ ...base, map, eta });
+      return json({
+        ...base,
+        map,
+        eta: eta ?? {
+          status: etaStatus === "unavailable" && !address
+            ? "destination-unavailable"
+            : etaStatus,
+        },
+      });
     } catch {
       return json({ error: "ride_map_unavailable" }, 503);
     }

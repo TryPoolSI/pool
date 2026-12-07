@@ -36,6 +36,9 @@ function fixture(options = {}) {
       const url = new URL(input);
       calls.push({ url, init });
       if (url.hostname === "pool-db.example") {
+        if (options.recheckedSnapshot && !JSON.parse(init.body).p_render) {
+          return Response.json(options.recheckedSnapshot);
+        }
         return options.accessStatus ? new Response(null, { status: options.accessStatus }) :
           Response.json(options.snapshot ?? snapshot);
       }
@@ -98,9 +101,27 @@ test("ride map returns a provider map and live traffic arrival for the active dr
   assert.equal(basemap.searchParams.get("access_token"), "pk.test-mapbox-public-key");
   assert.deepEqual(data.map.markers.map(({ label }) => label), ["1", "D"]);
   assert.deepEqual(data.eta, { status: "ready", arrivalAt: new Date(now + 841_100).toISOString(), expiresAt });
-  assert.equal(calls.length, 3);
+  assert.deepEqual(calls.map(({ url }) => url.hostname), [
+    "pool-db.example", "api.mapbox.com", "pool-db.example", "api.mapbox.com",
+  ]);
   assert.equal(JSON.parse(calls[0].init.body).p_render, true);
+  assert.equal(JSON.parse(calls[2].init.body).p_render, false);
   assert.doesNotMatch(JSON.stringify(data), /test-mapbox-routing-key|1437 Bannock|"latitude"|"longitude"/);
+});
+
+test("ride map routes only with a current, unexpired driver fix", async () => {
+  for (const pins of [[], [{ ...driver, expiresAt: updatedAt }]]) {
+    const { handler, calls } = fixture({
+      recheckedSnapshot: { ...snapshot, pins, destination: null },
+    });
+    const data = await (await handler(request())).json();
+    assert.deepEqual(data.pins, []);
+    assert.equal(data.eta.status, "waiting-for-driver");
+    assert.deepEqual(calls.map(({ url }) => url.hostname), [
+      "pool-db.example", "api.mapbox.com", "pool-db.example",
+    ]);
+    assert.equal(JSON.parse(calls[2].init.body).p_render, false);
+  }
 });
 
 test("ride map avoids vendor usage for closed or expired snapshots and refresh cooldowns", async () => {
