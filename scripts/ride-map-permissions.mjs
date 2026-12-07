@@ -159,11 +159,46 @@ export async function rideMapPermissionTests(status, sql) {
   assert.equal((await snapshot(b, rideId, true)).destination, address, "Separate viewer quota");
   assert.equal((await snapshot(a, rideId)).destination, null, "Presence does not read the address");
 
+  const familySession = lease(rideId);
+  await rpc(b, "ride_map_start", familySession);
+  await rpc(b, "ride_map_update", location(familySession));
+  const enrolledRide = {
+    p_ride_id: rideId,
+    p_family_id: b.family,
+    p_revision: reply.p_revision,
+  };
+  assert.equal(
+    await rpc(b, "set_own_ride_riders", { ...enrolledRide, p_child_ids: [] }),
+    reply.p_revision,
+    "Another family remains enrolled and keeps the confirmed driver",
+  );
+  assert.equal(sql(
+    `select count(*) from pool_private.ride_map_shares where share_id = '${familySession.p_share_id}';`,
+  ), "0", "Withdrawal removes the lease, even when the assignment stays in place");
+  assert.equal(
+    await rpc(b, "respond_to_ride_invitation", {
+      ...enrolledRide,
+      p_accept: true,
+      p_child_ids: [childB],
+    }),
+    reply.p_revision,
+  );
+  await denied(b, "ride_map_update", location(familySession), "PT409");
+  assert.deepEqual((await snapshot(a, rideId)).pins.map(({ id }) => id), [d.id]);
+  const rejoinedSession = lease(rideId);
+  await rpc(b, "ride_map_start", rejoinedSession);
+  await rpc(b, "ride_map_update", location(rejoinedSession));
+  assert.deepEqual((await snapshot(a, rideId)).pins.map(({ id }) => id), [d.id, b.id]);
+  await rpc(b, "ride_map_stop", rejoinedSession);
+
   const guardianSession = lease(rideId);
   await rpc(bGuardian, "ride_map_start", guardianSession);
   await rpc(bGuardian, "ride_map_update", location(guardianSession));
   assert.equal((await snapshot(a, rideId)).pins.length, 2);
   await rpc(b, "remove_family_member", { p_family_id: b.family, p_user_id: bGuardian.id });
+  assert.equal(sql(
+    `select count(*) from pool_private.ride_map_shares where share_id = '${guardianSession.p_share_id}';`,
+  ), "0", "Removing a guardian clears their lease");
   await denied(bGuardian, "ride_map_snapshot", snapshotArgs, "PT404");
   await denied(bGuardian, "ride_map_update", location(guardianSession), "PT404");
   assert.deepEqual((await snapshot(a, rideId)).pins.map(({ id }) => id), [d.id]);
