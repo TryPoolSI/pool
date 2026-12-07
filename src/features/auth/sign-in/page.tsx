@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { AccessibilityInfo } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import * as UI from "@/ui/elements";
@@ -11,10 +11,7 @@ import {
   INVITATIONS_PATH,
   INVITATION_SIGN_UP,
 } from "@/lib/auth/paths";
-import {
-  invitationParts,
-  onInvitation,
-} from "@/services/invitation-link";
+import { usePendingInvitationKind } from "../use-pending-invitation";
 import { PasteInvitation } from "./paste-invitation";
 
 function EmailConfirmed() {
@@ -36,19 +33,7 @@ function EmailConfirmed() {
 export default function SignIn() {
   const params = useLocalSearchParams<{ next?: string; message?: string }>();
   const { error } = useSession();
-  const [pendingKind, setPendingKind] = useState<"email-or-kind" | "shareable" | null>(
-    null,
-  );
-  useEffect(
-    () =>
-      onInvitation((value) => {
-        const parts = invitationParts(value);
-        if (!parts) setPendingKind(null);
-        else if ("kind" in parts) setPendingKind("email-or-kind");
-        else setPendingKind("shareable");
-      }),
-    [],
-  );
+  const pendingKind = usePendingInvitationKind();
   const next =
     params.next === undefined ? undefined : appReturnPath(params.next);
   const joining = next === INVITATIONS_PATH;
