@@ -65,7 +65,8 @@ jobs:
 
   ios:
     name: ios
-    runs-on: macos-26
+    # Use the Intel pool to avoid hosted Apple Silicon capacity cancellations.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     env:
       EXPO_NO_DOTENV: "1"
