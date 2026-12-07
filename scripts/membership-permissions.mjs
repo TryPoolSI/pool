@@ -174,9 +174,23 @@ export async function permissionTests(status, sql) {
   assert.equal(delivery.email, deliveredTo.email);
   assert.equal(delivery.email_sent_at, null);
   assert.match(delivery.token, /^[a-f0-9]{64}$/);
+  const deliveryIdArgs = { p_invitation_id: delivery.invitation_id };
   for (const client of [anon, owner.client, outsider.client]) {
-    await denied(client, "mark_invitation_email_sent", { p_invitation_id: delivery.invitation_id });
+    await denied(client, "mark_invitation_email_sent", deliveryIdArgs);
+    await denied(client, "claim_invitation_email_send", deliveryIdArgs);
   }
+  const claims = await Promise.all(
+    Array.from({ length: 2 }, () => dispatch.claimSend(delivery.invitation_id)),
+  );
+  claims.forEach(({ error }) => assert.ifError(error));
+  assert.deepEqual(claims.map(({ data }) => data).sort(), ["busy", "claimed"]);
+  sql(`update public.invitations set email_send_claim_until = clock_timestamp() - interval '1 second'
+    where id = '${delivery.invitation_id}';`);
+  assert.deepEqual(
+    (await dispatch.claimSend(delivery.invitation_id)).data,
+    "claimed",
+    "An expired send claim can be retried",
+  );
   const deliveryStatus = async () =>
     (await ok(owner.client, "list_invitations", { p_kind: "guardian", p_scope_id: family }))
       .find(({ id }) => id === delivery.invitation_id);
@@ -186,12 +200,14 @@ export async function permissionTests(status, sql) {
   assert.ifError((await dispatch.markSent(delivery.invitation_id)).error);
   const afterDelivery = await deliveryStatus();
   assert.ok(afterDelivery.email_sent_at);
+  assert.equal((await dispatch.claimSend(delivery.invitation_id)).data, "sent");
   assert.ifError((await dispatch.markSent(delivery.invitation_id)).error);
   assert.deepEqual(await deliveryStatus(), afterDelivery);
   const repeated = await dispatch.prepare(owner, "guardian", family, deliveredTo.email);
   assert.ifError(repeated.error);
   assert.deepEqual(repeated.data, [{ ...delivery, token: null, email_sent_at: afterDelivery.email_sent_at }]);
   await ok(owner.client, "revoke_invitation", { p_id: delivery.invitation_id });
+  assert.equal((await dispatch.claimSend(delivery.invitation_id)).data, "closed");
   const revokedDelivery = await dispatch.markSent(delivery.invitation_id);
   assert.ifError(revokedDelivery.error);
   assert.equal(revokedDelivery.data, false);

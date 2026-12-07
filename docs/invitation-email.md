@@ -16,16 +16,20 @@ Generate the token secret with `openssl rand -hex 32`. The Mailpit URL above use
 
 ## Hosted setup
 
-Each hosted environment needs:
+Each hosted environment needs these Supabase Edge Function secrets.
 
 | Supabase Edge Function secret | Value |
 | --- | --- |
 | `POOL_INVITATION_WEB_ORIGIN` | The environment's canonical HTTPS Pool web origin without a path. |
-| `POOL_INVITATION_RESEND_API_KEY` | A Resend sending key scoped to that environment's verified domain. |
-| `POOL_INVITATION_FROM` | A sender on the verified domain, such as `Pool <invitations@your-domain.example>`. |
 | `POOL_INVITATION_TOKEN_SECRET` | A distinct random value per environment. Generate it with `openssl rand -hex 32` and keep it stable across deploys. |
 
-Verify the sender domain and disable click tracking for this mail so links go straight to Pool. Leave the local Mailpit setting unset in hosted environments. Store these values in Supabase Edge Function secrets only. Resend's [idempotency window](https://resend.com/changelog/idempotency-keys) is 24 hours. A later retry can send another copy of the same link. Once Pool records a confirmed send, repeating the same invitation reports the pending state without sending again. If the token secret changes, revoke any invitation with unconfirmed delivery before sending it again. Invitations whose emails were already sent remain usable.
+Pool can reuse the Gmail account that sends Supabase Auth email. Set `POOL_INVITATION_GMAIL_ADDRESS` to that account's email address and `POOL_INVITATION_GMAIL_APP_PASSWORD` to a Google app password created for invitation delivery. The Edge Function connects directly to `smtp.gmail.com:465` over TLS. Google requires 2-Step Verification to create an app password. [Gmail SMTP](https://developers.google.com/workspace/gmail/imap/imap-smtp#server-addresses-and-ports) · [Google app passwords](https://support.google.com/mail/answer/185833)
+
+Pool reserves each Gmail send for 30 seconds to prevent concurrent attempts. Gmail shares the account's sending limits across invitations and Auth emails. If Gmail accepts an email and Pool can't confirm delivery, a later retry can send another copy of the same link. [Gmail sending limits](https://developers.google.com/workspace/gmail/imap/imap-smtp#sending-and-bandwidth-limits)
+
+To use Resend, leave the Gmail settings unset and set `POOL_INVITATION_RESEND_API_KEY` to a sending key scoped to the verified domain and `POOL_INVITATION_FROM` to a sender on that domain. Disable click tracking for invite links. Resend deduplicates retries within its [24-hour idempotency window](https://resend.com/changelog/idempotency-keys).
+
+Leave the local Mailpit setting unset in hosted environments. Once Pool records a confirmed send, repeating the invitation reports the pending state. If the token secret changes, revoke any invitation with unconfirmed delivery before retrying it. Existing emailed links remain usable.
 
 Validate in isolated staging. Coordinate the additive database migration and Edge Function deployment ahead of the updated client. The migration closes the previous client-side creation RPC, so an older client may temporarily be unable to create invitations during rollout. Existing acceptance links continue working. The function independently checks the user's Auth session on every send, including with modern Supabase API keys. See [Supabase Edge Function secrets](https://supabase.com/docs/guides/functions/secrets) and [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction).
 

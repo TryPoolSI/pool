@@ -1,5 +1,6 @@
 alter table public.invitations
   add column email_delivery_started_at timestamptz,
+  add column email_send_claim_until timestamptz,
   add column email_sent_at timestamptz,
   add constraint invitations_email_delivery_order
     check (email_sent_at is null or email_sent_at >= email_delivery_started_at and email_delivery_started_at is not null);
@@ -123,6 +124,32 @@ returns boolean language sql security definer set search_path = '' as $$
   select exists (select 1 from marked)
 $$;
 
+-- SMTP doesn't deduplicate requests. Hold one short-lived send claim per invite
+-- so concurrent requests cannot both send before the provider confirms it.
+create function pool_private.claim_invitation_email_send(p_invitation_id uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  invitation public.invitations;
+  checked_at timestamptz;
+begin
+  select i.* into invitation from public.invitations i
+  where i.id = p_invitation_id for update;
+  checked_at := clock_timestamp();
+  if not found or invitation.email_delivery_started_at is null
+    or invitation.revoked_at is not null or invitation.consumed_at is not null
+    or invitation.expires_at <= checked_at then
+    return 'closed';
+  end if;
+  if invitation.email_sent_at is not null then return 'sent'; end if;
+  if invitation.email_send_claim_until > checked_at then return 'busy'; end if;
+
+  update public.invitations
+  set email_send_claim_until = checked_at + interval '30 seconds'
+  where id = p_invitation_id;
+  return 'claimed';
+end
+$$;
+
 create function public.prepare_email_invitation(
   p_actor_id uuid, p_kind text, p_scope_id uuid, p_email text, p_token_secret text
 ) returns table(invitation_id uuid, token text, email text, email_sent_at timestamptz)
@@ -137,14 +164,23 @@ returns boolean language sql security invoker set search_path = '' as $$
   select pool_private.mark_invitation_email_sent(p_invitation_id)
 $$;
 
+create function public.claim_invitation_email_send(p_invitation_id uuid)
+returns text language sql security invoker set search_path = '' as $$
+  select pool_private.claim_invitation_email_send(p_invitation_id)
+$$;
+
 grant usage on schema pool_private to service_role;
 revoke all on function public.prepare_email_invitation(uuid, text, uuid, text, text),
+  public.claim_invitation_email_send(uuid),
   public.mark_invitation_email_sent(uuid),
   pool_private.prepare_email_invitation(uuid, text, uuid, text, text),
+  pool_private.claim_invitation_email_send(uuid),
   pool_private.mark_invitation_email_sent(uuid) from public, anon, authenticated;
 grant execute on function public.prepare_email_invitation(uuid, text, uuid, text, text),
+  public.claim_invitation_email_send(uuid),
   public.mark_invitation_email_sent(uuid),
   pool_private.prepare_email_invitation(uuid, text, uuid, text, text),
+  pool_private.claim_invitation_email_send(uuid),
   pool_private.mark_invitation_email_sent(uuid) to service_role;
 
 drop function public.list_invitations(text, uuid);

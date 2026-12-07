@@ -6,6 +6,13 @@ type PreparedInvitation = {
   email_sent_at: string | null;
 };
 
+export type InvitationMessage = {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+};
+
 type Dependencies = {
   confirmedUserId: (token: string) => Promise<string | null>;
   prepare: (input: {
@@ -18,6 +25,7 @@ type Dependencies = {
     data: PreparedInvitation[] | null;
     error: { code: string } | null;
   }>;
+  claimSend: (id: string) => Promise<{ data: string | null; error: unknown }>;
   markSent: (id: string) => Promise<{ data: boolean | null; error: unknown }>;
   fetch: typeof fetch;
 };
@@ -27,6 +35,7 @@ export type InvitationMailConfig = {
   tokenSecret: string;
   transport:
     | { kind: "resend"; from: string; key: string }
+    | { kind: "gmail"; send: (message: InvitationMessage) => Promise<boolean> }
     | { kind: "mailpit"; origin: string }
     | null;
 };
@@ -72,12 +81,7 @@ const loopback = (hostname: string) =>
 function mailSettings(config: InvitationMailConfig) {
   const web = origin(config.webOrigin);
   if (!web || config.tokenSecret.length < 32 || !config.transport) return;
-  if (config.transport.kind === "resend") {
-    if (
-      web.protocol !== "https:" || !config.transport.from ||
-      !config.transport.key
-    ) return;
-  } else {
+  if (config.transport.kind === "mailpit") {
     const local = origin(config.transport.origin);
     if (
       !loopback(web.hostname) || !["http:", "https:"].includes(web.protocol) ||
@@ -85,6 +89,11 @@ function mailSettings(config: InvitationMailConfig) {
       !(loopback(local.hostname) || local.hostname === "mailpit" ||
         /^supabase_(inbucket|mailpit)_[a-z0-9_-]+$/.test(local.hostname))
     ) return;
+  } else if (web.protocol !== "https:" || (
+    config.transport.kind === "resend" &&
+    (!config.transport.from || !config.transport.key)
+  )) {
+    return;
   }
   return { web, transport: config.transport };
 }
@@ -110,6 +119,9 @@ async function sendMail(
     `<h1>You’re invited to Pool</h1><p>You’ve been invited to join ${group}.</p><p><a href="${
       link.href.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
     }">Open invitation</a></p><p>${details}</p><p>If you weren’t expecting this invitation, you can ignore this email.</p>`;
+  if (transport.kind === "gmail") {
+    return await transport.send({ to: email, subject, text, html });
+  }
   const options: RequestInit = {
     method: "POST",
     redirect: "error",
@@ -212,6 +224,22 @@ export function handleInvitationMail(
       if (!invitation) return reply({ code: "delivery-unconfirmed" }, 502);
       if (invitation.email_sent_at) {
         return reply({ email: invitation.email, alreadyPending: true });
+      }
+      if (settings.transport.kind === "gmail") {
+        const claim = await deps.claimSend(invitation.invitation_id);
+        if (claim.error) return reply({ code: "delivery-unconfirmed" }, 502);
+        switch (claim.data) {
+          case "sent":
+            return reply({ email: invitation.email, alreadyPending: true });
+          case "busy":
+            return reply({ code: "delivery-in-progress" }, 409);
+          case "closed":
+            return reply({ code: "invitation-closed" }, 410);
+          case "claimed":
+            break;
+          default:
+            return reply({ code: "delivery-unconfirmed" }, 502);
+        }
       }
       if (
         !(await sendMail(

@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
+import { createGmailSender } from "./gmail.ts";
 import { handleInvitationMail } from "./handler.ts";
 
 function projectSecret() {
@@ -15,6 +16,9 @@ const backend = createClient(
   },
 );
 const localMailbox = Deno.env.get("POOL_INVITATION_MAILPIT_URL");
+const gmailAddress = Deno.env.get("POOL_INVITATION_GMAIL_ADDRESS")?.trim();
+const gmailAppPassword = Deno.env.get("POOL_INVITATION_GMAIL_APP_PASSWORD")
+  ?.replace(/\s/g, "");
 const providerKey = Deno.env.get("POOL_INVITATION_RESEND_API_KEY");
 
 Deno.serve(handleInvitationMail({
@@ -22,6 +26,8 @@ Deno.serve(handleInvitationMail({
   tokenSecret: Deno.env.get("POOL_INVITATION_TOKEN_SECRET") ?? "",
   transport: localMailbox
     ? { kind: "mailpit", origin: localMailbox }
+    : gmailAddress && gmailAppPassword
+    ? { kind: "gmail", send: createGmailSender(gmailAddress, gmailAppPassword) }
     : providerKey
     ? {
       kind: "resend",
@@ -46,6 +52,11 @@ Deno.serve(handleInvitationMail({
   },
   async markSent(id) {
     return await backend.rpc("mark_invitation_email_sent", {
+      p_invitation_id: id,
+    });
+  },
+  async claimSend(id) {
+    return await backend.rpc("claim_invitation_email_send", {
       p_invitation_id: id,
     });
   },

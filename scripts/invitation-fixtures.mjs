@@ -25,6 +25,8 @@ export function invitationFixtures(status) {
     );
   const markSent = (invitationId) =>
     client.rpc("mark_invitation_email_sent", { p_invitation_id: invitationId });
+  const claimSend = (invitationId) =>
+    client.rpc("claim_invitation_email_send", { p_invitation_id: invitationId });
 
   async function invite(actor, kind, scopeId, email) {
     const prepared = await prepare(actor, kind, scopeId, email);
@@ -37,5 +39,5 @@ export function invitationFixtures(status) {
     return invitation;
   }
 
-  return { prepare, markSent, invite };
+  return { prepare, claimSend, markSent, invite };
 }

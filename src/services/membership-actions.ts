@@ -141,6 +141,10 @@ async function executeMembership(
               return {
                 error: "This invitation was closed while Pool was sending it. Send a new invitation if you still want to invite them.",
               };
+            case "delivery-in-progress":
+              return {
+                error: "Pool is still confirming this email. Wait a moment, then try again with the same address.",
+              };
             case "delivery-unavailable":
               return {
                 error: "Invitation email is unavailable right now. Try again later.",

@@ -21,10 +21,12 @@ function fixture(config, {
   alreadyPending = false,
   mayMark = true,
   prepareError,
+  claimStatus = "claimed",
 } = {}) {
   const prepared = [];
   const sent = [];
   const marked = [];
+  const claimed = [];
   const user = "f492841d-724e-4ba9-9fc3-47a121ab4da8";
   const handle = handleInvitationMail(config, {
     confirmedUserId: async (jwt) => jwt === "test-session" ? user : null,
@@ -50,6 +52,10 @@ function fixture(config, {
       marked.push(id);
       return { data: mayMark, error: null };
     },
+    claimSend: async (id) => {
+      claimed.push(id);
+      return { data: claimStatus, error: null };
+    },
   });
 
   function send({ kind = "guardian", to = email, jwt = "test-session" } = {}) {
@@ -59,7 +65,7 @@ function fixture(config, {
       body: JSON.stringify({ kind, scopeId: id, email: to, actorId: "forged" }),
     }));
   }
-  return { user, prepared, sent, marked, send };
+  return { user, prepared, sent, marked, claimed, send };
 }
 
 test("only a confirmed session can prepare mail, and only to one bare recipient address", async () => {
@@ -106,6 +112,45 @@ test("an already-sent invitation does not send again, and revocation wins over a
   const response = await revoked.send();
   assert.equal(response.status, 410);
   assert.deepEqual(await response.json(), { code: "invitation-closed" });
+});
+
+test("Gmail sends only after winning the delivery claim and keeps the same link on retry", async () => {
+  const letters = [];
+  const gmail = {
+    ...resend,
+    transport: {
+      kind: "gmail",
+      send: async (letter) => {
+        letters.push(letter);
+        return letters.length === 2;
+      },
+    },
+  };
+  for (const [claimStatus, status, result] of [
+    ["busy", 409, { code: "delivery-in-progress" }],
+    ["closed", 410, { code: "invitation-closed" }],
+    ["sent", 200, { email, alreadyPending: true }],
+  ]) {
+    const server = fixture(gmail, { claimStatus });
+    const response = await server.send();
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), result);
+    assert.deepEqual(server.claimed, [id]);
+    assert.deepEqual(server.marked, []);
+  }
+  assert.deepEqual(letters, []);
+
+  const server = fixture(gmail);
+  assert.equal((await server.send()).status, 502);
+  assert.deepEqual(server.marked, []);
+  assert.deepEqual(await (await server.send()).json(), { email });
+  assert.deepEqual(server.marked, [id]);
+  assert.deepEqual(letters[1], letters[0]);
+  assert.equal(letters[0].to, email);
+  assert.ok(letters[0].text.includes(
+    `https://pool.example.test/app/invitations#kind=guardian&token=${token}`,
+  ));
+  assert.deepEqual(server.sent, []);
 });
 
 test("Mailpit captures Circle mail for synthetic recipients only", async () => {
