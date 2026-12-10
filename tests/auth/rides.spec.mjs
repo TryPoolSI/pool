@@ -714,6 +714,10 @@ test("Schedule opens a dated planner and shares named routes only within the fam
     await page.keyboard.press("ArrowRight");
     await expect(nextDay).toBeFocused();
     await expect(rideDay).toHaveAttribute("aria-selected", "true");
+    await rideDay.click();
+    await expect(rideDay).toHaveAttribute("tabindex", "0");
+    await page.keyboard.press("ArrowRight");
+    await expect(nextDay).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(nextDay).toHaveAttribute("aria-selected", "true");
     await scheduleView(page, "Week").click();
@@ -739,6 +743,14 @@ test("Schedule opens a dated planner and shares named routes only within the fam
       .getByRole("button", { name: "Today", exact: true }).click();
     await expect(scheduleView(page, "Month")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByRole("gridcell", { selected: true })).toHaveAccessibleName(/, today\b/);
+
+    await visit(page, "/app/schedule?view=month&date=2026-03-01");
+    const marchStart = monthCell(page, "2026-03-01");
+    await marchStart.focus();
+    await page.keyboard.press("PageDown");
+    await expect(monthCell(page, "2026-04-01")).toBeFocused();
+    await button(page, "Previous month").click();
+    await expect(marchStart).toHaveAttribute("tabindex", "0");
 
     phone = await browser.newContext({
       hasTouch: true,

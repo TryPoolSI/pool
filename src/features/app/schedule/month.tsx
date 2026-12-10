@@ -174,11 +174,21 @@ export function Month({
 
   const activate = (date: string) => {
     if (!inBounds(date)) return;
+    setFocusRequest({ date, selection: date });
     if (date !== selected || date.slice(0, 7) !== visibleMonth) {
-      setFocusRequest({ date, selection: date });
       tap();
       onSelect(date);
     }
+  };
+
+  const moveMonth = (delta: number) => {
+    setFocusRequest(null);
+    onMoveMonth(delta);
+  };
+
+  const goToToday = () => {
+    setFocusRequest(null);
+    onToday();
   };
 
   const handleKeyDown = (date: string, event: WebKeyEvent) => {
@@ -236,9 +246,9 @@ export function Month({
       <PeriodNavigation
         unit="month"
         title={monthLabel}
-        onPrevious={canPrev ? () => onMoveMonth(-1) : undefined}
-        onNext={canNext ? () => onMoveMonth(1) : undefined}
-        onToday={visibleMonth !== todayMonth || selected !== today ? onToday : undefined}
+        onPrevious={canPrev ? () => moveMonth(-1) : undefined}
+        onNext={canNext ? () => moveMonth(1) : undefined}
+        onToday={visibleMonth !== todayMonth || selected !== today ? goToToday : undefined}
       />
       <View
         role="grid"
@@ -297,7 +307,7 @@ export function Month({
               } else if (!dataReady) {
                 labelParts.push("loading rides");
               } else if (activeRides.length === 0) {
-                labelParts.push("no rides");
+                labelParts.push(entry?.allRides.length ? "no active rides" : "no rides");
               } else {
                 labelParts.push(
                   `${activeRides.length} ${activeRides.length === 1 ? "ride" : "rides"}`,
