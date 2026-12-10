@@ -301,10 +301,10 @@ test("two real families and a guardian use manual invitations, explicit acceptan
   }
 });
 
-test("Profile retries a failed membership read and creates directly into My family", async ({
+test("Family setup retries a failed membership read and opens My family after creation", async ({
   browser,
 }) => {
-  const { context, page } = await account(browser, "profile-create");
+  const { context, page } = await account(browser, "family-setup");
   try {
     await page.setViewportSize({ width: 1200, height: 900 });
     const membershipRequest = (url) =>
@@ -340,28 +340,28 @@ test("Profile retries a failed membership read and creates directly into My fami
       ),
     ).toBeVisible();
     // The welcome form is already open: no button to reveal it.
-    await page.getByLabel("Your name", { exact: true }).fill("Profile adult");
+    await page.getByLabel("Your name", { exact: true }).fill("Setup adult");
     await page
       .getByLabel("Family name", { exact: true })
-      .fill("Profile family");
+      .fill("Setup family");
     await page
       .getByRole("button", { name: "Create family", exact: true })
       .click();
     await expectToast(page, "Family created");
     await expect(page).toHaveURL(/\/app\/families\/[a-f0-9-]{36}$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Profile family",
+      "Setup family",
     );
     const ownRow = guardians(page)
       .getByRole("listitem")
-      .filter({ hasText: "Profile adult" });
+      .filter({ hasText: "Setup adult" });
     await expect(ownRow).toContainText("Owner");
     await expect(ownRow.getByText("You", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Home", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
     await page.getByRole("link", { name: "My family", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Profile family",
+      "Setup family",
     );
   } finally {
     await context.close();
@@ -685,7 +685,7 @@ test("personal codes create addressed in-app invitations with explicit acceptanc
     );
     const circleUrl = await createCircle(owner.page, "Maple circle");
 
-    // 1. Recipient without a family finds their personal code on Profile.
+    // 1. Recipient without a family finds their personal code during setup.
     const guardianPersonalCode = await guardianCandidate.page
       .getByLabel("Personal code", { exact: true })
       .inputValue();
@@ -731,8 +731,8 @@ test("personal codes create addressed in-app invitations with explicit acceptanc
         }),
     ).toBeVisible();
 
-    // 3. Recipient sees the pending invitation notice on Profile, opens Invitations, and explicitly accepts.
-    await visit(guardianCandidate.page, "/app/profile");
+    // 3. Recipient sees the pending invitation notice on Account and explicitly accepts it in Invitations.
+    await visit(guardianCandidate.page, "/app/account");
     await expect(
       guardianCandidate.page.getByText("You have 1 invitation waiting in Pool."),
     ).toBeVisible();

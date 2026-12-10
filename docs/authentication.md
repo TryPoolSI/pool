@@ -33,14 +33,23 @@ and directs users to their inbox. Sign in, Sign up, and unusable signup links
 offer an email-only resend form. Resend and recovery acknowledgments do not
 disclose whether an email is registered.
 
-The checked-in confirmation/recovery templates still use configured `.SiteURL`
+The checked-in email templates use configured `.SiteURL`
 and token hashes. Opening an email link displays an explicit confirmation action;
-it does not consume the token with a GET. Only signup/recovery types are accepted.
+signup, recovery and email change tokens are consumed only on submission.
 The web page also offers opening the equivalent `pool:///auth/confirm` route in an
 installed development app. Native cold/warm links route to the same confirmation
 screen. Signup verification keeps its session separate and opens Sign in with
 a confirmation message. Used, expired or malformed signup links offer resend
 and sign in.
+
+Account at `/app/account` displays the current sign-in email and can request a
+change. With Secure email change enabled, both the current and new inbox must
+confirm. The current address continues to work until both links are confirmed.
+Confirmation runs separately from the signed-in session so it can be completed
+in another browser or on another device. If a link expires, request a new change
+from Account. Once the change is confirmed, email-bound invitations sent to the
+old address need a replacement link. The old `/app/profile` URL redirects to
+Account.
 
 `/auth/callback` retains PKCE code exchange, which requires the verifier from the
 original browser/device. Return destinations are repeatedly decoded and restricted
@@ -53,7 +62,7 @@ destination to Invitations. Pool retains the link through sign-in and removes
 the fragment from the visible web address. Preview and acceptance are separate
 actions. After confirming in another browser or device, sign in with the invited
 email and reopen or paste the original invitation there. On ordinary sign-in,
-adults without an active family land in Profile and returning members land on
+adults without an active family land on family setup and returning members land on
 Home. Protected ride links retain their supported parameters through sign-in. Manually copy and deliver invitations;
 automated invitation email is not implemented.
 
@@ -105,9 +114,11 @@ test deployment, give each browser profile its own authorized preview access.
    and no redirect override can confirm the effective fallback origin without
    sending email or using a real account.
    The checked-in templates append `/auth/confirm` to `.SiteURL` and pass
-   `.TokenHash` with `type=signup` or `type=recovery`. The checked-in HTML and
+   `.TokenHash` with `type=signup`, `type=recovery` or `type=email_change`.
+   Enable Secure email change and configure the **Change email address**
+   template before releasing Account email changes. The checked-in HTML and
    subjects are in [auth/email](../auth/email). The app makes signup and
-   recovery requests using the project default URL. If a test window needs
+   recovery and email change requests using the project default URL. If a test window needs
    an immutable preview as Site URL, coordinate exclusive use of the test
    project and restore its prior URL after verification.
    [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls),

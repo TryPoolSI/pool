@@ -457,6 +457,8 @@ type FieldProps = ElementProps & {
   max?: string | number;
   step?: string | number;
   placeholder?: string;
+  multiline?: boolean;
+  numberOfLines?: number;
   onChange?: (event: { target: { value: string } }) => void;
   onFocus?: (event: never) => void;
 };
@@ -543,10 +545,14 @@ export function Field({
         disabled={Boolean(disabled)}
       />
     );
-  const plainText = type !== "email" && type !== "password" && type !== "url";
+  const plainText =
+    type !== "email" &&
+    type !== "password" &&
+    type !== "url" &&
+    type !== "tel";
   return (
     <TextInput
-      {...keyboardInputProps}
+      {...(p.multiline ? undefined : keyboardInputProps)}
       testID={name ? `field-${name}` : undefined}
       nativeID={p.id}
       accessibilityLabel={label}
@@ -555,6 +561,9 @@ export function Field({
       onChangeText={change}
       editable={!p.readOnly && !disabled}
       secureTextEntry={type === "password"}
+      multiline={p.multiline}
+      numberOfLines={p.numberOfLines}
+      textAlignVertical={p.multiline ? "top" : undefined}
       autoCapitalize={p.autoCapitalize ?? (plainText ? "sentences" : "none")}
       autoCorrect={p.autoCorrect ?? plainText}
       keyboardType={
@@ -564,14 +573,22 @@ export function Field({
             ? "url"
             : type === "number"
               ? "numeric"
-              : "default"
+              : type === "tel"
+                ? "phone-pad"
+                : "default"
       }
       autoComplete={p.autoComplete as never}
       maxLength={p.maxLength}
       placeholder={p.placeholder}
       placeholderTextColor={colors.placeholder}
-      onSubmitEditing={submitOnReturn ? () => form?.submit() : undefined}
-      style={[styles.field, disabled ? styles.disabled : undefined]}
+      onSubmitEditing={
+        !p.multiline && submitOnReturn ? () => form?.submit() : undefined
+      }
+      style={[
+        styles.field,
+        p.multiline ? { minHeight: 96 } : undefined,
+        disabled ? styles.disabled : undefined,
+      ]}
     />
   );
 }

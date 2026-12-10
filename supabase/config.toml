@@ -64,3 +64,7 @@ content_path = "./auth/email/confirmation.html"
 [auth.email.template.recovery]
 subject = "Reset your Pool password"
 content_path = "./auth/email/recovery.html"
+
+[auth.email.template.email_change]
+subject = "Confirm your Pool email change"
+content_path = "./auth/email/email-change.html"

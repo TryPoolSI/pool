@@ -249,7 +249,7 @@ for (const signedIn of [false, true]) {
       expect((await session(receiver))?.user.id ?? null).toBe(originalUserId);
 
       await submitSignIn(receiver, email);
-      await expect(receiver).toHaveURL(/\/app\/profile$/);
+      await expect(receiver).toHaveURL(/\/app\/welcome$/);
       expect((await session(receiver)).user.email).toBe(email);
 
       await receiver.goto(link);
@@ -362,7 +362,7 @@ test("an invited adult can continue in the original browser or reopen the invita
     await expect(page).toHaveURL(/\/app\/invitations$/);
 
     await submitSignIn(receiver, email);
-    await expect(receiver).toHaveURL(/\/app\/profile$/);
+    await expect(receiver).toHaveURL(/\/app\/welcome$/);
     await receiver.goto(invite);
     await expect(
       receiver.getByRole("heading", { name: "Join family: Signup invitation family" }),

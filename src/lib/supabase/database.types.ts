@@ -5,7 +5,27 @@ export type Database = {
 
   "public": {
           Tables: {
-            "children": {
+            "account_details": {
+                  Row: {
+                    "home_address": string | null,"id": string,"phone": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "home_address"?: string | null,"id": string,"phone"?: string | null
+                  }
+                  Update: {
+                    "home_address"?: string | null,"id"?: string,"phone"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "account_details_id_fkey"
+      columns: ["id"]
+isOneToOne: true
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"children": {
                   Row: {
                     "created_at": string,"display_name": string,"family_id": string,"id": string,"revision": number,"seat_requirement": string
                   }
@@ -776,6 +796,11 @@ isOneToOne: false
                            },
 "rotate_personal_code":
 { Args: Record<PropertyKey, never>; Returns: string
+                           },
+"save_account_details":
+{ Args: { "p_display_name": string,"p_home_address"?: string,"p_phone"?: string }; Returns: {
+              "display_name": string,"home_address": string,"phone": string
+            }[]
                            },
 "save_own_child":
 { Args: { "p_display_name": string,"p_family_id": string,"p_id": string,"p_revision": number,"p_seat_requirement": string }; Returns: string

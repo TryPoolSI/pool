@@ -10,7 +10,7 @@ export default function LegacyChildrenRoute() {
   if (membership.isPending || membership.isFetching || membership.isError)
     return <FamilyMembershipStatus membership={membership} />;
   const family = membership.data;
-  if (!family) return <Redirect href="/app/profile" />;
+  if (!family) return <Redirect href="/app/welcome" />;
 
   if (
     typeof requestedId === "string" &&

@@ -299,9 +299,9 @@ export async function nativeJourneys({ device, run, directory }) {
     tap("Back to sign in"),
     ...signInWith(email, password),
     // An account without a family lands on the welcome form, already open
-    // (src/features/app/profile/page.tsx). Was "Profile" and "Create a family".
+    // (src/features/app/welcome/page.tsx).
     see("Welcome to Pool"),
-    { assertVisible: "Join with an invitation link" },
+    { assertVisible: "Join with an invitation code or link" },
     ...input("Your name", "Native guardian"),
     ...input("Family name", "Native family"),
     { assertVisible: { id: "field-name", text: "Native family" } },

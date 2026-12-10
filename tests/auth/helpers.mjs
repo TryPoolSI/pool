@@ -26,8 +26,11 @@ export async function submitSignIn(page, email, value = password) {
 }
 
 export async function authMail(email, type, previousId) {
-  const subject =
-    type === "recovery" ? "Reset your Pool password" : "Confirm your Pool email";
+  const subject = {
+    signup: "Confirm your Pool email",
+    recovery: "Reset your Pool password",
+    email_change: "Confirm your Pool email change",
+  }[type];
   let captured;
   await expect
     .poll(async () => {
@@ -72,7 +75,7 @@ export async function account(browser, label) {
     "Email confirmed. Sign in to continue.",
   );
   await submitSignIn(page, email);
-  await expect(page).toHaveURL(/\/app\/profile$/);
+  await expect(page).toHaveURL(/\/app\/welcome$/);
   return { context, page, email };
 }
 export async function expectToast(page, message) {
@@ -84,7 +87,7 @@ export async function expectToast(page, message) {
 
 export async function family(page, name, display) {
   // An account without a family lands on the welcome form, already open.
-  await page.goto("/app/profile");
+  await page.goto("/app/welcome");
   await expect(
     page.getByRole("heading", { level: 1, name: "Welcome to Pool" }),
   ).toBeVisible();

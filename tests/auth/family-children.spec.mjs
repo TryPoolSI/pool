@@ -237,7 +237,7 @@ test("legacy child links use the active family and survive sign-in", async ({ br
   const signedOut = await browser.newContext();
   try {
     await page.goto("/app/children");
-    await expect(page).toHaveURL(/\/app\/profile$/);
+    await expect(page).toHaveURL(/\/app\/welcome$/);
     const dashboard = await family(page, "Legacy link family", "Guardian");
     const familyId = new URL(dashboard).pathname.split("/").at(-1);
     const legacy = `/app/children?family=${familyId}`;

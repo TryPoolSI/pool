@@ -51,6 +51,7 @@ export function ActionDialog({
   triggerStyle,
   trigger,
   compact = false,
+  resetOnOpen = false,
 }: {
   title: string;
   children: ReactNode;
@@ -64,10 +65,12 @@ export function ActionDialog({
   trigger?: ReactNode;
   // A text-only trigger for actions inside a list row ("Edit", "Remove").
   compact?: boolean;
+  resetOnOpen?: boolean;
 }) {
   const pathname = usePathname(),
     previousPath = useRef(pathname);
   const [open, setOpen] = useState(initialOpen);
+  const [contentVersion, setContentVersion] = useState(0);
   const [startedInline] = useState(inline);
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -100,6 +103,7 @@ export function ActionDialog({
         accessibilityState={{ expanded: open }}
         onPress={() => {
           setRestore(() => captureFocus());
+          if (resetOnOpen) setContentVersion((version) => version + 1);
           setOpen(true);
         }}
         style={({ pressed }) => [
@@ -243,7 +247,7 @@ export function ActionDialog({
                 paddingBottom: Math.max(inset, insets.bottom + spacing.md),
               }}
             >
-              <SheetContext.Provider value={{ close }}>
+              <SheetContext.Provider key={contentVersion} value={{ close }}>
                 {children}
               </SheetContext.Provider>
             </ScrollView>

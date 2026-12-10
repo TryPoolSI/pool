@@ -30,7 +30,7 @@ Pool's value is equal parts **trust/accountability** and **less coordination loa
 ## Operating Context
 
 - Core flows: sign up/confirm email → create or join a family (manual invitation links, copied and delivered by hand; no invitation mail is sent) → create/join circles → add children (display name, seat requirement) and vehicles → plan a ride at `/app/rides/new` → other families join with their own children (before or after a driver is set) → an adult offers or agrees to drive, which sets the ride → pickup/arrival → per-child receipt.
-- Surfaces: Home, Today's rides / Needs attention, Schedule (all seven days, both directions), Driving, Ride detail, My family, Circle, Children, Vehicles, Invitations, Profile, and the auth screens.
+- Surfaces: Home, Today's rides / Needs attention, Schedule (all seven days, both directions), Driving, Ride detail, My family, Circle, Children, Vehicles, Invitations, Account, family setup, and the auth screens.
 - Rides belong to a timezone. Planning uses the device's timezone without asking. A ride shows its UTC offset only when its timezone differs from the reader's.
 - Conflicts are real: writes compare revisions. A competing change returns a plain message and the screen shows the latest state; the person retries on purpose. Writes have no automatic retry or offline queue.
 - Shared data refreshes itself (on returning to the app and every 20 seconds while visible). There is no manual refresh control.

@@ -4,7 +4,7 @@ import { invitationParts, pendingInvitation } from "./invitation-link";
 import { beginSessionEnd } from "./session-end";
 
 import { redirect } from "@/lib/navigation";
-import { createClient, createEmailActionClient } from "@/lib/supabase/client";
+import { createClient, createEmailActionClient, createEmailUpdateClient } from "@/lib/supabase/client";
 import { isConfirmedEmailUser, verifiedUser } from "@/lib/auth/identity";
 import { appReturnPath, emailLinkType, validTokenHash, INVITATIONS_PATH, INVITATION_SIGN_IN } from "@/lib/auth/paths";
 
@@ -14,6 +14,8 @@ export type AuthState = {
   // Sign-in failed only because the address is not confirmed yet: the one
   // sign-in outcome that offers to send the confirmation email again.
   unconfirmed?: boolean;
+  emailChange?: "partial" | "confirmed";
+  confirmedUserId?: string;
 };
 const confirmFirst: AuthState = {
   error: "Confirm your email first. Open the link Pool sent you, then sign in.",
@@ -181,6 +183,50 @@ export async function resetPassword(
   redirect("/sign-in?message=password-updated");
 }
 
+export async function requestEmailChange(
+  userId: string,
+  data: Fields,
+): Promise<AuthState> {
+  const email = emailAddress(data);
+  if (!validEmail(email)) return { error: "Enter a valid email address." };
+  const signedOut = {
+    error: "Sign in again before changing your email address.",
+  };
+  const sameEmail = {
+    error: "That’s already your current email address. Enter a different one.",
+  };
+  const { data: { session } } = await createClient().auth.getSession();
+  if (session?.user.id !== userId) return signedOut;
+
+  // Verify and use the session from this form even if another tab changes
+  // the app's current session while the request is in flight.
+  const { auth } = createEmailUpdateClient();
+  try {
+    const { data: { user }, error: sessionError } = await auth.setSession(session);
+    if (sessionError && isAuthRetryableFetchError(sessionError))
+      return { error: "Pool couldn’t reach the server. Check your connection and try again." };
+    if (!isConfirmedEmailUser(user) || user.id !== userId) return signedOut;
+    if (email === user.email?.trim().toLowerCase()) return sameEmail;
+    // Use the project's configured Site URL for both confirmation links.
+    const { error } = await auth.updateUser({ email });
+    if (error) {
+      if (rateLimited(error))
+        return { error: "That’s too many tries. Wait a few minutes, then try again." };
+      if (isAuthRetryableFetchError(error))
+        return { error: "Pool couldn’t reach the server. Check your connection and try again." };
+      if (error.code === "same_email") return sameEmail;
+      return {
+        error: "Pool couldn’t start that email change just now. Check the address and try again in a moment.",
+      };
+    }
+    return {
+      message: `Check both ${user.email} and ${email} for confirmation links. Your current email stays active until both are confirmed.`,
+    };
+  } finally {
+    await auth.dispose();
+  }
+}
+
 export async function signOut(switchAccount = false): Promise<AuthState> {
   const client = await createClient();
   const finish = beginSessionEnd(switchAccount ? "switch-account" : "signed-out");
@@ -191,23 +237,57 @@ export async function signOut(switchAccount = false): Promise<AuthState> {
   redirect(switchAccount ? INVITATION_SIGN_IN : "/sign-in?message=signed-out");
 }
 
+async function verifyIsolatedEmailOtp(
+  tokenHash: unknown,
+  type: "signup" | "email_change",
+  retryMessage: string,
+) {
+  if (!validTokenHash(tokenHash)) redirect(`/auth/error?type=${type}`);
+  const { data, error } = await createEmailActionClient().auth.verifyOtp({
+    token_hash: tokenHash,
+    type,
+  });
+  if (error && (rateLimited(error) || isAuthRetryableFetchError(error)))
+    return { error: retryMessage } satisfies AuthState;
+  if (error) redirect(`/auth/error?type=${type}`);
+  return { user: data.user };
+}
+
 export async function confirmEmail(data: Fields): Promise<AuthState> {
   const tokenHash = data.get("token_hash");
   const type = emailLinkType(data.get("type"));
   if (type === "signup") {
-    if (!validTokenHash(tokenHash)) redirect("/auth/error?type=signup");
-    const { data, error } = await createEmailActionClient().auth.verifyOtp({
-      token_hash: tokenHash,
+    const verified = await verifyIsolatedEmailOtp(
+      tokenHash,
       type,
-    });
-    if (error && (rateLimited(error) || isAuthRetryableFetchError(error)))
-      return {
-        error:
-          "Pool couldn’t confirm your email just now. Wait a moment and try again.",
-      };
-    if (error || !isConfirmedEmailUser(data.user))
+      "Pool couldn’t confirm your email just now. Wait a moment and try again.",
+    );
+    if ("error" in verified) return verified;
+    if (!isConfirmedEmailUser(verified.user))
       redirect("/auth/error?type=signup");
     redirect("/sign-in?message=email-confirmed");
+  }
+  if (type === "email_change") {
+    const verified = await verifyIsolatedEmailOtp(
+      tokenHash,
+      type,
+      "Pool couldn’t confirm your email change just now. Wait a moment and try again.",
+    );
+    if ("error" in verified) return verified;
+    if (!verified.user) {
+      return {
+        emailChange: "partial",
+        message:
+          "First email confirmed. Open the confirmation link sent to your other email address to finish changing your email.",
+      };
+    }
+    if (!isConfirmedEmailUser(verified.user))
+      redirect("/auth/error?type=email_change");
+    return {
+      emailChange: "confirmed",
+      confirmedUserId: verified.user.id,
+      message: "Email confirmed. Your sign-in email address has been updated.",
+    };
   }
   if (!validTokenHash(tokenHash) || !type) redirect("/auth/error");
   const client = await createClient();
