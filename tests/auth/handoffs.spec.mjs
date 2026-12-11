@@ -62,6 +62,31 @@ const nextStep = (page) =>
 // One child's row in the Trip card.
 const journey = (page, name) =>
   page.getByRole("article", { name, exact: true });
+
+async function coldTripReads(context, url, rideId, child) {
+  const page = await context.newPage();
+  const reads = [];
+  const record = (request) => {
+    const { pathname, searchParams } = new URL(request.url());
+    if (
+      request.method() === "GET" &&
+      pathname === "/rest/v1/ride_trips" &&
+      searchParams.get("ride_id") === `eq.${rideId}`
+    )
+      reads.push(searchParams.get("select"));
+  };
+  page.on("request", record);
+  try {
+    // Both waits fit inside the app's 20-second refresh interval.
+    await page.goto(url, { waitUntil: "commit", timeout: 9_000 });
+    await expect(journey(page, child)).toBeVisible({ timeout: 9_000 });
+    return reads;
+  } finally {
+    page.off("request", record);
+    await page.close();
+  }
+}
+
 // Every trip step is a button; pressing it is the confirmation.
 const steps = /^(Picked up |Arrived with |I have |I’ll meet )/;
 const rideName = "Handoff neighborhood → Handoff activity";
@@ -217,6 +242,19 @@ test("R6: independent driver and guardians persist arrival and confirm each chil
     await expect(driverCard(d.page)).toContainText("You’re driving");
     await expect(nextStep(d.page)).toHaveCount(0);
     expect((await status()).coverage).toBe("confirmed");
+    const tripReads = {
+      externalDriver: await coldTripReads(
+        d.context, url, rideId, "Handoff child A",
+      ),
+      joinedGuardian: await coldTripReads(
+        b.context, url, rideId, "Handoff child B",
+      ),
+    };
+    console.log("Cold ride_trips GET projections", tripReads);
+    expect.soft(tripReads).toEqual({
+      externalDriver: ["completed_at"],
+      joinedGuardian: ["completed_at"],
+    });
     for (const [p, name] of [
       [a, "Handoff child A"],
       [b, "Handoff child B"],

@@ -147,6 +147,8 @@ async function loadRideDetail({
           timezone={status.timezone}
           isDriver={status.is_current_driver}
           cancelled={Boolean(status.cancelled_at)}
+          started={started}
+          completed={completed}
         />
       ),
     );
@@ -790,6 +792,8 @@ const RideDetail = createScreen(
         timezone={offer.timezone}
         isDriver={Boolean(status?.is_current_driver)}
         cancelled={cancelled}
+        started={started}
+        completed={completed}
       />
     ) : null;
 
