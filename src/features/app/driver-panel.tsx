@@ -274,9 +274,25 @@ export function DriverReply({
     proposal_id: status.proposal_id,
     revision: String(status.ride_revision),
   };
+  const replyKey = [
+    status.ride_id,
+    fields.proposal_id,
+    fields.revision,
+    carChange,
+  ].join("|");
+  const acceptKey = [
+    replyKey,
+    status.vehicle_id,
+    status.vehicle_version,
+    status.passenger_seats,
+    status.rider_count,
+    status.booster_count,
+    status.child_seat_count,
+  ].join("|");
   return (
     <View nativeID={`driver-reply-${status.ride_id}`}>
       <DriverForm
+        key={acceptKey}
         command="acceptDriverProposal"
         fields={{
           ...fields,
@@ -295,6 +311,7 @@ export function DriverReply({
         )}
       </DriverForm>
       <DriverForm
+        key={`decline|${replyKey}`}
         command="declineDriverProposal"
         fields={fields}
         label={carChange ? "Keep my current car" : "I can’t"}
@@ -324,12 +341,21 @@ export function DriverMore({
   assignedVehicle?: AssignedVehicle;
 }) {
   const holder = firstName(status.current_driver_name || status.driver_name);
+  const withdrawal = status.is_current_driver
+    ? {
+        proposal_id: status.current_proposal_id,
+        revision: String(status.current_proposal_revision),
+      }
+    : {
+        proposal_id: status.proposal_id,
+        revision: String(status.ride_revision),
+      };
   return (
     <>
       {options.changeCar && (
         <ActionDialog title="Use a different car">
           <RideVehicleChange
-            key={options.changeCar.proposalId}
+            key={`${status.ride_id}|${options.changeCar.proposalId}`}
             rideId={status.ride_id}
             proposalId={options.changeCar.proposalId}
             revision={options.changeCar.revision}
@@ -363,18 +389,9 @@ export function DriverMore({
                 : "This ride will go back to needing a driver."}
           </UI.Paragraph>
           <DriverForm
+            key={`${status.ride_id}|${withdrawal.proposal_id}|${withdrawal.revision}|${status.is_current_driver}`}
             command="withdrawDriver"
-            fields={
-              status.is_current_driver
-                ? {
-                    proposal_id: status.current_proposal_id,
-                    revision: String(status.current_proposal_revision),
-                  }
-                : {
-                    proposal_id: status.proposal_id,
-                    revision: String(status.ride_revision),
-                  }
-            }
+            fields={withdrawal}
             label={
               status.is_current_driver ? "Stop driving" : "Take back offer"
             }

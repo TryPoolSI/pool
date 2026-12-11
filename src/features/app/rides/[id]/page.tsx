@@ -142,6 +142,7 @@ async function loadRideDetail({
     const trip = tripCard(
       exact.data && (
         <HandoffPanel
+          key={id}
           rideId={id}
           revision={status.ride_revision}
           timezone={status.timezone}
@@ -547,7 +548,7 @@ const RideDetail = createScreen(
       <>
         {children.length ? (
           <RideForm
-            key={`${offer.family_id}-${offer.revision}`}
+            key={`${id}|${offer.family_id}|${offer.revision}`}
             command="respondToRideInvitation"
             fields={{ ...fields, response: "join" }}
             label="Join ride"
@@ -577,6 +578,7 @@ const RideDetail = createScreen(
           )}
           {joinForm}
           <RideForm
+            key={`${id}|${offer.family_id}|${offer.revision}`}
             command="respondToRideInvitation"
             fields={{ ...fields, response: "decline" }}
             label="Decline"
@@ -662,6 +664,7 @@ const RideDetail = createScreen(
                       )}
                       <ActionDialog title="Ask someone else">
                         <AskDriverForm
+                          key={`${id}|${offer.family_id}|${offer.revision}`}
                           command="proposeDriver"
                           fields={fields}
                           options={others}
@@ -681,6 +684,7 @@ const RideDetail = createScreen(
               {covered && joined && open && upcoming && status && (
                 <View style={styles.actionRow}>
                   <ReplacementPanel
+                    key={`${id}|${offer.family_id}|${status.current_assignment_id}|${status.current_assignment_revision}`}
                     status={status}
                     familyId={offer.family_id}
                     revision={offer.revision}
@@ -734,7 +738,7 @@ const RideDetail = createScreen(
                 triggerStyle={{ paddingHorizontal: 0 }}
               >
                 <RideForm
-                  key={`${offer.family_id}-${offer.revision}`}
+                  key={`${id}|${offer.family_id}|${offer.revision}`}
                   command="setOwnRideRiders"
                   fields={fields}
                   label="Save riders"
@@ -785,6 +789,7 @@ const RideDetail = createScreen(
 
     const trip = exact ? (
       <HandoffPanel
+        key={id}
         rideId={id}
         revision={offer.revision}
         timezone={offer.timezone}
@@ -825,6 +830,7 @@ const RideDetail = createScreen(
                 : `${status.is_driver ? "You" : driver} won’t be asked to drive, and this ride will need a driver.`}
             </UI.Paragraph>
             <DriverForm
+              key={`${id}|${offer.family_id}|${status.proposal_id}|${status.ride_revision}`}
               command="cancelDriverProposal"
               fields={{
                 proposal_id: status.proposal_id,
@@ -842,6 +848,7 @@ const RideDetail = createScreen(
               This cancels the ride for every family. It can’t be undone.
             </UI.Paragraph>
             <RideForm
+              key={`${id}|${offer.family_id}|${offer.revision}`}
               command="cancelRide"
               fields={fields}
               label="Cancel ride"

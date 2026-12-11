@@ -226,15 +226,15 @@ export function HomeDriverCoverage({
     enabled: Boolean(user) && circles.length > 0,
   });
 
-  if (coverage.isError)
-    return (
-      <UI.Section className="panel">
-        <UI.Paragraph role="alert">
-          Pool couldn’t load your rides. Check your connection and try again.
-        </UI.Paragraph>
-        <UI.Button onPress={() => void coverage.refetch()}>Try again</UI.Button>
-      </UI.Section>
-    );
+  const loadError = coverage.isError && (
+    <UI.Section className="panel">
+      <UI.Paragraph role="alert">
+        Pool couldn’t load your rides. Check your connection and try again.
+      </UI.Paragraph>
+      <UI.Button onPress={() => void coverage.refetch()}>Try again</UI.Button>
+    </UI.Section>
+  );
+  if (coverage.isLoadingError) return loadError;
   if (coverage.isPending) return <UI.Loading />;
 
   const { ridesByCircle, joinedByCircle, cars, waiting } = coverage.data;
@@ -256,6 +256,7 @@ export function HomeDriverCoverage({
 
   return (
     <>
+      {loadError}
       {waiting !== null && waiting > 0 && (
         <Banner
           tone="attention"

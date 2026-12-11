@@ -94,7 +94,8 @@ export function HandoffAllForm({
           const saved: string[] = [];
           let message = "Saved";
           for (const item of items) {
-            requests.current[item.child_id] ??= newRequestId();
+            const slot = `${rideId}|${command}|${item.child_id}|${item.version}`;
+            requests.current[slot] ??= newRequestId();
             const result = await handoffAction(
               {},
               {
@@ -105,7 +106,7 @@ export function HandoffAllForm({
                 child_id: item.child_id,
                 revision,
                 version: String(item.version),
-                request_id: requests.current[item.child_id],
+                request_id: requests.current[slot],
               },
             );
             if (result.error)
