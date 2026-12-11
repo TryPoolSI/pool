@@ -1,5 +1,5 @@
 import { upcomingRideFields } from "../../scripts/auth-test-dates.mjs";
-import { authenticatedRpc, replayDenied } from "./rpc.mjs";
+import { authenticatedRpc, privateChildId, replayDenied } from "./rpc.mjs";
 import {
   visit,
   refresh,
@@ -608,6 +608,193 @@ test("M1: an asked driver's yes sets the ride with no approvals, unanswered fami
       d.context.close(),
       outside.context.close(),
       second.close(),
+    ]);
+  }
+});
+
+test("a mounted driver reply requires fresh restraint confirmation after the request or roster changes", async ({
+  browser,
+}) => {
+  const a = await account(inUtc(browser), "scope-a"),
+    b = await account(inUtc(browser), "scope-b"),
+    d = await account(inUtc(browser), "scope-driver");
+  try {
+    const familyId = (url) => new URL(url).pathname.split("/").at(-1);
+    const familyA = familyId(
+      await family(a.page, "Scope family A", "Guardian A"),
+    );
+    const familyB = familyId(
+      await family(b.page, "Scope family B", "Guardian B"),
+    );
+    const driverFamily = familyId(
+      await family(d.page, "Scope driver family", "Driver"),
+    );
+    const circle = await openAction(a.page, "Create a circle");
+    await circle
+      .getByLabel("Circle name", { exact: true })
+      .fill("Reply scope circle");
+    await button(circle, "Create circle").click();
+    await expectToast(a.page, "Circle created");
+    await expect(a.page).toHaveURL(/\/app\/circles\/[a-f0-9-]{36}$/);
+    const circleUrl = a.page.url();
+    await join(a, b, circleUrl, "Reply scope circle");
+    await join(a, d, circleUrl, "Reply scope circle");
+    await visit(a.page, `/app/families/${familyA}`);
+    await addChild(a.page, "Scope child A");
+    await addChild(b.page, "Scope child B");
+    const childA = await privateChildId(a.page, "Scope child A");
+    const childB = await privateChildId(b.page, "Scope child B");
+    for (const label of ["Scope Civic", "Scope Van"])
+      await rpc(d.page, "save_vehicle", {
+        p_id: crypto.randomUUID(),
+        p_label: label,
+        p_passenger_seats: 4,
+        p_version: 0,
+        p_retire: false,
+      });
+
+    async function planRide(pickup, hours) {
+      const starts = Date.now() + hours * 3600_000;
+      return rpc(a.page, "create_ride", {
+        p_id: crypto.randomUUID(),
+        p_family_id: familyA,
+        p_circle_id: familyId(circleUrl),
+        p_pickup_summary: pickup,
+        p_destination_summary: "Reply scope destination",
+        p_pickup: "Reply scope pickup address",
+        p_destination: "Reply scope destination address",
+        p_direction: "outbound",
+        p_starts_at: new Date(starts).toISOString(),
+        p_ends_at: new Date(starts + 3600_000).toISOString(),
+        p_timezone: zone,
+        p_child_ids: [childA],
+        p_invited_family_ids: [familyB],
+      });
+    }
+    async function nominate(ride, label) {
+      const [offer] = await rpc(a.page, "ride_offer", { p_id: ride });
+      const options = await rpc(a.page, "driver_options", { p_ride_id: ride });
+      const car = options.find((option) => option.vehicle_label === label);
+      expect(car.driver_family_id).toBe(driverFamily);
+      const proposal = await rpc(a.page, "propose_driver", {
+        p_id: crypto.randomUUID(),
+        p_ride_id: ride,
+        p_family_id: familyA,
+        p_revision: offer.revision,
+        p_driver_id: car.driver_id,
+        p_driver_family_id: driverFamily,
+        p_vehicle_id: car.vehicle_id,
+        p_vehicle_version: car.vehicle_version,
+      });
+      return { proposal, revision: offer.revision + 1 };
+    }
+    const accepts = [];
+    d.page.on("request", (request) => {
+      if (request.url().endsWith("/rpc/accept_driver_proposal"))
+        accepts.push(request.postDataJSON());
+    });
+    await d.page.clock.install();
+
+    const replacementRide = await planRide("Replacement pickup", 5);
+    const original = await nominate(replacementRide, "Scope Civic");
+    await visit(d.page, "/app/attention");
+    const today = d.page.getByRole("region", { name: "Needs you" });
+    const sheet = await openAction(
+      d.page,
+      "Yes, I’ll drive",
+      button(today, "Yes, I’ll drive"),
+    );
+    await expect(sheet).toContainText("1 rider in the Scope Civic.");
+    await sheet.getByRole("checkbox", { name: "I have 1 booster" }).check();
+
+    // Hold any driver reads that fire while the guardian replaces the proposal.
+    const inbox = /\/rpc\/driver_(inbox|statuses)$/;
+    let releaseReads;
+    const held = new Promise((resolve) => {
+      releaseReads = resolve;
+    });
+    await d.page.route(inbox, async (route) => {
+      await held;
+      await route.continue();
+    });
+    let replacement;
+    try {
+      await rpc(a.page, "cancel_driver_proposal", {
+        p_id: original.proposal,
+        p_revision: original.revision,
+        p_family_id: familyA,
+      });
+      replacement = await nominate(replacementRide, "Scope Van");
+    } finally {
+      releaseReads();
+    }
+    await d.page.clock.fastForward(20_001);
+    await expect(sheet).toContainText("1 rider in the Scope Van.");
+    const replacementCheck = sheet.getByRole("checkbox", {
+      name: "I have 1 booster",
+    });
+    await expect(replacementCheck).not.toBeChecked();
+    await button(sheet, "Yes, I’ll drive").click();
+    await expect(sheet.getByRole("alert")).toContainText("Tick");
+    expect(accepts).toHaveLength(0);
+    await replacementCheck.check();
+    await button(sheet, "Yes, I’ll drive").click();
+    await expectToast(d.page, "You’re driving");
+    await expect(sheet).toHaveCount(0);
+    await expect(button(today, "Yes, I’ll drive")).toHaveCount(0);
+    expect(accepts).toEqual([
+      {
+        p_id: replacement.proposal,
+        p_revision: replacement.revision,
+        p_available_seats: 4,
+        p_restraints: true,
+      },
+    ]);
+
+    const rosterRide = await planRide("Roster pickup", 8);
+    const roster = await nominate(rosterRide, "Scope Civic");
+    await visit(d.page, `/app/rides/${rosterRide}`);
+    const step = nextStep(d.page);
+    await step.getByRole("checkbox", { name: "I have 1 booster" }).check();
+    await rpc(b.page, "respond_to_ride_invitation", {
+      p_ride_id: rosterRide,
+      p_family_id: familyB,
+      p_revision: roster.revision,
+      p_accept: true,
+      p_child_ids: [childB],
+    });
+    await d.page.clock.fastForward(20_001);
+    const rosterCheck = step.getByRole("checkbox", {
+      name: "I have 2 boosters",
+    });
+    await expect(rosterCheck).toBeVisible();
+    await expect(rosterCheck).not.toBeChecked();
+    await button(step, "Yes, I’ll drive").click();
+    await expect(step.getByRole("alert")).toContainText("Tick");
+    expect(accepts).toHaveLength(1);
+    const [updated] = await rpc(a.page, "driver_status", {
+      p_ride_id: rosterRide,
+    });
+    expect(updated).toMatchObject({
+      proposal_id: roster.proposal,
+      ride_revision: roster.revision,
+      booster_count: 2,
+      accepted_at: null,
+    });
+    await rosterCheck.check();
+    await button(step, "Yes, I’ll drive").click();
+    await expectToast(d.page, "You’re driving");
+    await expect(step).toHaveCount(0);
+    expect(accepts[1]).toMatchObject({
+      p_id: roster.proposal,
+      p_revision: roster.revision,
+      p_restraints: true,
+    });
+  } finally {
+    await Promise.all([
+      a.context.close(),
+      b.context.close(),
+      d.context.close(),
     ]);
   }
 });

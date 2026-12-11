@@ -7,6 +7,7 @@ import { useSession } from "@/services/session";
 import * as UI from "@/ui/elements";
 import { styles } from "@/ui/styles";
 import { AddVehicleForm, DriverForm } from "./driver-form";
+import type { OfferCar } from "./home-driver-offer";
 
 export type DriverOption =
   Database["public"]["Functions"]["driver_options"]["Returns"][number];
@@ -123,7 +124,6 @@ export function RideVehicleChange({
   first?: boolean;
 }) {
   const { user } = useSession();
-  const [requestId] = useState(newRequestId);
   const [selection, setSelection] = useState("");
   const [adding, setAdding] = useState(false);
   const [tooSmall, setTooSmall] = useState(false);
@@ -143,15 +143,15 @@ export function RideVehicleChange({
     },
   });
   if (vehicles.isPending) return <UI.Loading />;
-  if (vehicles.isError)
-    return (
-      <>
-        <UI.Paragraph role="alert">
-          Pool couldn’t load your cars. Check your connection and try again.
-        </UI.Paragraph>
-        <UI.Button onPress={() => void vehicles.refetch()}>Try again</UI.Button>
-      </>
-    );
+  const loadError = vehicles.isError && (
+    <>
+      <UI.Paragraph role="alert">
+        Pool couldn’t load your cars. Check your connection and try again.
+      </UI.Paragraph>
+      <UI.Button onPress={() => void vehicles.refetch()}>Try again</UI.Button>
+    </>
+  );
+  if (vehicles.isLoadingError) return loadError;
   const eligible = vehicles.data.filter(
     (vehicle) =>
       vehicle.passenger_seats >= riderCount &&
@@ -163,22 +163,9 @@ export function RideVehicleChange({
 
   return (
     <>
+      {loadError}
       {chosen ? (
-        <DriverForm
-          command="requestRideVehicleChange"
-          fields={{
-            request_id: requestId,
-            ride_id: rideId,
-            proposal_id: proposalId,
-            revision: String(revision),
-            vehicle_selection: `${chosen.id}|${chosen.version}|${chosen.passenger_seats}`,
-            // With no boosters or child seats needed there is nothing to confirm.
-            ...(needs.length ? {} : { restraints: "yes" }),
-            ...(first ? { first: "yes" } : {}),
-          }}
-          label={`Use the ${chosen.label}`}
-          after="close"
-        >
+        <>
           {eligible.length > 1 && (
             <UI.Label>
               Car
@@ -195,23 +182,26 @@ export function RideVehicleChange({
               </UI.Select>
             </UI.Label>
           )}
-          {needs.length > 0 && (
-            <UI.Label className="checkbox-label">
-              <UI.Field
-                type="checkbox"
-                name="restraints"
-                value="yes"
-                required
-              />
-              {`I have ${needs.join(" and ")} in this car`}
-            </UI.Label>
-          )}
-          <UI.Paragraph style={[plain, styles.small]}>
-            {first
-              ? "You’re the driver as soon as you tap. The families on this ride are told."
-              : "The families on this ride will see the new car."}
-          </UI.Paragraph>
-        </DriverForm>
+          <VehicleChangeSubmit
+            key={[
+              rideId,
+              proposalId,
+              revision,
+              chosen.id,
+              chosen.version,
+              chosen.passenger_seats,
+              riderCount,
+              ...needs,
+              first,
+            ].join("|")}
+            rideId={rideId}
+            proposalId={proposalId}
+            revision={revision}
+            car={chosen}
+            needs={needs}
+            first={first}
+          />
+        </>
       ) : (
         <UI.Paragraph style={plain}>
           {tooSmall
@@ -239,5 +229,52 @@ export function RideVehicleChange({
         </UI.Button>
       )}
     </>
+  );
+}
+
+function VehicleChangeSubmit({
+  rideId,
+  proposalId,
+  revision,
+  car,
+  needs,
+  first,
+}: {
+  rideId: string;
+  proposalId: string;
+  revision: number;
+  car: OfferCar;
+  needs: string[];
+  first: boolean;
+}) {
+  const [requestId] = useState(newRequestId);
+  return (
+    <DriverForm
+      command="requestRideVehicleChange"
+      fields={{
+        request_id: requestId,
+        ride_id: rideId,
+        proposal_id: proposalId,
+        revision: String(revision),
+        vehicle_selection: `${car.id}|${car.version}|${car.passenger_seats}`,
+        // With no boosters or child seats needed there is nothing to confirm.
+        ...(needs.length ? {} : { restraints: "yes" }),
+        ...(first ? { first: "yes" } : {}),
+      }}
+      label={`Use the ${car.label}`}
+      after="close"
+    >
+      {needs.length > 0 && (
+        <UI.Label className="checkbox-label">
+          <UI.Field type="checkbox" name="restraints" value="yes" required />
+          {`I have ${needs.join(" and ")} in this car`}
+        </UI.Label>
+      )}
+      <UI.Paragraph style={[plain, styles.small]}>
+        {first
+          ? "You’re the driver as soon as you tap. The families on this ride are told."
+          : "The families on this ride will see the new car."}
+      </UI.Paragraph>
+    </DriverForm>
   );
 }

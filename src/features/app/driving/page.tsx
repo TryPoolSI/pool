@@ -48,8 +48,11 @@ export function DriveReply({
 }: {
   status: Pick<
     DriverStatus,
+    | "ride_id"
     | "proposal_id"
     | "ride_revision"
+    | "vehicle_id"
+    | "vehicle_version"
     | "passenger_seats"
     | "rider_count"
     | "vehicle_label"
@@ -63,16 +66,25 @@ export function DriveReply({
     proposal_id: status.proposal_id,
     revision: String(status.ride_revision),
   };
+  const replyKey = [status.ride_id, reply.proposal_id, reply.revision].join(
+    "|",
+  );
+  const acceptKey = [
+    replyKey,
+    status.vehicle_id,
+    status.vehicle_version,
+    status.passenger_seats,
+    status.rider_count,
+    status.booster_count,
+    status.child_seat_count,
+  ].join("|");
   const accept = {
     ...reply,
     command: "acceptDriverProposal",
     available_seats: String(status.passenger_seats),
     confirm: "yes",
   };
-  const send = (message: string) => async (values: CommandInput) => {
-    const result = await driverAction({}, values);
-    return result.error ? { error: result.error } : { message };
-  };
+  const send = (values: CommandInput) => driverAction({}, values);
   // Two buttons side by side. A form brings its own vertical margin, which the
   // card's action row already provides.
   const half = { flexGrow: 1, flexShrink: 1, flexBasis: 140 };
@@ -90,7 +102,8 @@ export function DriveReply({
               {`${status.rider_count === 1 ? "1 rider" : `${status.rider_count} riders`} in the ${status.vehicle_label}.`}
             </UI.Paragraph>
             <CommandForm
-              action={send("You’re driving")}
+              key={acceptKey}
+              action={send}
               fields={accept}
               label="Yes, I’ll drive"
               after="close"
@@ -108,7 +121,8 @@ export function DriveReply({
           </ActionDialog>
         ) : (
           <CommandForm
-            action={send("You’re driving")}
+            key={acceptKey}
+            action={send}
             fields={{ ...accept, restraints: "yes" }}
             label="Yes, I’ll drive"
             secondary={!primary}
@@ -118,7 +132,8 @@ export function DriveReply({
       </View>
       <View style={form}>
         <CommandForm
-          action={send("Reply sent")}
+          key={replyKey}
+          action={send}
           fields={{ ...reply, command: "declineDriverProposal" }}
           label="I can’t"
           tone="quiet"
@@ -279,13 +294,7 @@ function Drives({
           ride={{ ...status, id: status.ride_id, direction: "outbound" }}
           summary={summary}
         >
-          {reply && (
-            <DriveReply
-              key={status.proposal_id}
-              status={status}
-              primary={index === 0}
-            />
-          )}
+          {reply && <DriveReply status={status} primary={index === 0} />}
         </RideCard>
       ))}
     </UI.List>

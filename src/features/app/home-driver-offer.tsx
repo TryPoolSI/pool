@@ -65,6 +65,7 @@ export function HomeDriverOffer({
       tone={primary ? "primary" : "secondary"}
     >
       <OfferForm
+        key={details.ride_id}
         details={details}
         familyId={familyId}
         cars={eligible}
@@ -85,10 +86,22 @@ function OfferForm({
   cars: OfferCar[];
   rideLabel: string;
 }) {
-  const [requestId] = useState(newRequestId);
-  const [car, setCar] = useState(cars[0]);
+  const [selection, setSelection] = useState("");
+  const car = cars.find((option) => option.id === selection) ?? cars[0];
   const riders = details.rider_count;
   const needs = seatNeeds(details);
+  const submitKey = [
+    details.ride_id,
+    familyId,
+    details.ride_revision,
+    car.id,
+    car.version,
+    car.passenger_seats,
+    riders,
+    details.booster_count,
+    details.child_seat_count,
+  ].join("|");
+
   return (
     <>
       <UI.Paragraph style={{ marginTop: 0 }}>
@@ -97,60 +110,78 @@ function OfferForm({
         {riders === 1 ? "1 rider" : `${riders} riders`}
         {needs.length ? ` · needs ${needs.join(" and ")}` : ""}
       </UI.Paragraph>
-      <CommandForm
-        action={(fields) => driverAction({}, fields)}
-        fields={{
-          command: "offerToDrive",
-          request_id: requestId,
-          ride_id: details.ride_id,
-          family_id: familyId,
-          revision: String(details.ride_revision),
-          vehicle_id: car.id,
-          vehicle_version: String(car.version),
-          // The whole car is offered; nobody needs to count seats.
-          available_seats: String(car.passenger_seats),
-          // With no boosters or child seats needed there is nothing to confirm.
-          ...(needs.length ? {} : { restraints: "yes" }),
-        }}
-        label="I’ll drive"
-        after="close"
-      >
-        {cars.length > 1 ? (
-          <UI.Label>
-            Car
-            <UI.Select
-              name="car_choice"
-              value={car.id}
-              onChange={(event) => {
-                const selected = cars.find(
-                  (option) => option.id === event.target.value,
-                );
-                if (selected) setCar(selected);
-              }}
-            >
-              {cars.map((option) => (
-                <UI.Option key={option.id} value={option.id}>
-                  {`${option.label} · ${option.passenger_seats} seats`}
-                </UI.Option>
-              ))}
-            </UI.Select>
-          </UI.Label>
-        ) : (
-          <UI.Paragraph style={{ marginVertical: 0 }}>
-            {`You’ll drive the ${car.label}.`}
-          </UI.Paragraph>
-        )}
-        {needs.length > 0 && (
-          <UI.Label className="checkbox-label">
-            <UI.Field type="checkbox" name="restraints" value="yes" required />
-            {`I have ${needs.join(" and ")}`}
-          </UI.Label>
-        )}
-        <UI.Paragraph style={{ marginVertical: 0, fontSize: 14 }}>
-          You’re the driver as soon as you tap. The families on this ride are
-          told.
+      {cars.length > 1 ? (
+        <UI.Label>
+          Car
+          <UI.Select
+            name="car_choice"
+            value={car.id}
+            onChange={(event) => setSelection(event.target.value)}
+          >
+            {cars.map((option) => (
+              <UI.Option key={option.id} value={option.id}>
+                {`${option.label} · ${option.passenger_seats} seats`}
+              </UI.Option>
+            ))}
+          </UI.Select>
+        </UI.Label>
+      ) : (
+        <UI.Paragraph style={{ marginVertical: 0 }}>
+          {`You’ll drive the ${car.label}.`}
         </UI.Paragraph>
-      </CommandForm>
+      )}
+      <OfferSubmit
+        key={submitKey}
+        details={details}
+        familyId={familyId}
+        car={car}
+        needs={needs}
+      />
     </>
+  );
+}
+
+function OfferSubmit({
+  details,
+  familyId,
+  car,
+  needs,
+}: {
+  details: OfferDetails;
+  familyId: string;
+  car: OfferCar;
+  needs: string[];
+}) {
+  const [requestId] = useState(newRequestId);
+  return (
+    <CommandForm
+      action={(fields) => driverAction({}, fields)}
+      fields={{
+        command: "offerToDrive",
+        request_id: requestId,
+        ride_id: details.ride_id,
+        family_id: familyId,
+        revision: String(details.ride_revision),
+        vehicle_id: car.id,
+        vehicle_version: String(car.version),
+        // The whole car is offered; nobody needs to count seats.
+        available_seats: String(car.passenger_seats),
+        // With no boosters or child seats needed there is nothing to confirm.
+        ...(needs.length ? {} : { restraints: "yes" }),
+      }}
+      label="I’ll drive"
+      after="close"
+    >
+      {needs.length > 0 && (
+        <UI.Label className="checkbox-label">
+          <UI.Field type="checkbox" name="restraints" value="yes" required />
+          {`I have ${needs.join(" and ")}`}
+        </UI.Label>
+      )}
+      <UI.Paragraph style={{ marginVertical: 0, fontSize: 14 }}>
+        You’re the driver as soon as you tap. The families on this ride are
+        told.
+      </UI.Paragraph>
+    </CommandForm>
   );
 }
