@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import * as UI from "@/ui/elements";
 import { ActionDialog } from "./presentation";
 import { CommandForm } from "@/ui/command-form";
 import { rideAction } from "@/services/ride-actions";
 import { seatRequirements } from "@/services/family-children";
 import { newRequestId } from "@/lib/request-id";
-import type { RideState } from "@/lib/rides";
+import { isRepeatedLocalTime, type RideState } from "@/lib/rides";
 import { spacing } from "@/ui/styles";
 
 export function RideForm({
@@ -155,20 +155,48 @@ function later(time: string, minutes: number) {
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
+type Occurrence = "" | "earlier" | "later";
+
+const occurrenceOptions = [
+  { value: "earlier", label: "Earlier hour" },
+  { value: "later", label: "Later hour" },
+] satisfies { value: Exclude<Occurrence, "">; label: string }[];
+
+function occurrenceValue(value: string): Occurrence {
+  return occurrenceOptions.find((option) => option.value === value)?.value ?? "";
+}
+
 // One date and two clock times. Drop-off follows pickup by half an hour until
 // the person sets it. The timezone is the device's and is never asked for.
 export function WhenFields({
   initialDate,
+  timezone,
   repeatedHour = false,
 }: {
   initialDate: string;
+  timezone: string;
   repeatedHour?: boolean;
 }) {
   const [date, setDate] = useState(initialDate);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [endChosen, setEndChosen] = useState(false);
-  const [occurrence, setOccurrence] = useState("earlier");
+  const [startOccurrence, setStartOccurrence] = useState<Occurrence>("");
+  const [endOccurrence, setEndOccurrence] = useState<Occurrence>("");
+  const [lastTimezone, setLastTimezone] = useState(timezone);
+  const startRepeated = useMemo(
+    () => repeatedHour && isRepeatedLocalTime(date, start, timezone),
+    [repeatedHour, date, start, timezone],
+  );
+  const endRepeated = useMemo(
+    () => repeatedHour && isRepeatedLocalTime(date, end, timezone),
+    [repeatedHour, date, end, timezone],
+  );
+  if (timezone !== lastTimezone) {
+    setLastTimezone(timezone);
+    setStartOccurrence("");
+    setEndOccurrence("");
+  }
   return (
     <>
       <UI.Label>
@@ -177,7 +205,12 @@ export function WhenFields({
           name="date"
           type="date"
           value={date}
-          onChange={({ target }) => setDate(target.value)}
+          onChange={({ target }) => {
+            if (target.value === date) return;
+            setDate(target.value);
+            setStartOccurrence("");
+            setEndOccurrence("");
+          }}
           required
         />
       </UI.Label>
@@ -190,8 +223,16 @@ export function WhenFields({
               type="time"
               value={start}
               onChange={({ target }) => {
+                if (target.value === start) return;
                 setStart(target.value);
-                if (!endChosen) setEnd(later(target.value, 30));
+                setStartOccurrence("");
+                if (!endChosen) {
+                  const nextEnd = later(target.value, 30);
+                  if (nextEnd !== end) {
+                    setEnd(nextEnd);
+                    setEndOccurrence("");
+                  }
+                }
               }}
               required
             />
@@ -205,27 +246,39 @@ export function WhenFields({
               type="time"
               value={end}
               onChange={({ target }) => {
-                setEnd(target.value);
                 setEndChosen(true);
+                if (target.value === end) return;
+                setEnd(target.value);
+                setEndOccurrence("");
               }}
               required
             />
           </UI.Label>
         </UI.Box>
       </UI.Box>
-      {repeatedHour && (
+      {(startRepeated || endRepeated) && (
+        <UI.Paragraph>The clocks go back that night.</UI.Paragraph>
+      )}
+      {startRepeated && (
         <UI.Label>
-          The clocks go back that night. Which one?
+          Pickup hour
           <UI.Choice
             name="start_occurrence"
-            value={occurrence}
-            onChange={({ target }) => setOccurrence(target.value)}
-            options={[
-              { value: "earlier", label: "Earlier hour" },
-              { value: "later", label: "Later hour" },
-            ]}
+            value={startOccurrence}
+            onChange={({ target }) => setStartOccurrence(occurrenceValue(target.value))}
+            options={occurrenceOptions}
           />
-          <UI.Field type="hidden" name="end_occurrence" value={occurrence} />
+        </UI.Label>
+      )}
+      {endRepeated && (
+        <UI.Label>
+          Drop-off hour
+          <UI.Choice
+            name="end_occurrence"
+            value={endOccurrence}
+            onChange={({ target }) => setEndOccurrence(occurrenceValue(target.value))}
+            options={occurrenceOptions}
+          />
         </UI.Label>
       )}
     </>

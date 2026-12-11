@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { zonedInstant, weekRange, dateInZone, localDate, rideTimeShort } from "../src/lib/rides.ts";
+import { zonedInstant, isRepeatedLocalTime, weekRange, dateInZone, localDate, rideTimeShort } from "../src/lib/rides.ts";
 test("ride wall times reject calendar errors and nonexistent spring times", () => {
   for (const value of ["2027-02-29", "2026-04-31", "2026-13-01", "bad"]) assert.throws(() => localDate(value));
   for (const value of ["2027-03-14T02:30", "2027-03-14T24:00", "2027-02-30T09:00"]) assert.throws(() => zonedInstant(value, "America/Denver"));
@@ -15,6 +15,26 @@ test("repeated hours require a choice and support non-hour DST offsets", () => {
   assert.equal(zonedInstant("2027-04-04T01:45", "Australia/Lord_Howe", "earlier"), "2027-04-03T14:45:00.000Z");
   assert.equal(zonedInstant("2027-04-04T01:45", "Australia/Lord_Howe", "later"), "2027-04-03T15:15:00.000Z");
   assert.equal(zonedInstant("2027-01-01T00:15", "Asia/Kathmandu"), "2026-12-31T18:30:00.000Z");
+});
+test("planner detects repeated wall times and tolerates incomplete or invalid drafts", () => {
+  const denver = "America/Denver";
+  for (const time of ["01:15", "01:45"])
+    assert.equal(isRepeatedLocalTime("2027-11-07", time, denver), true);
+  assert.equal(isRepeatedLocalTime("2027-04-04", "01:45", "Australia/Lord_Howe"), true);
+
+  for (const [date, time, zone = denver] of [
+    ["2027-11-08", "01:15"],
+    ["2027-11-07", "02:00"],
+    ["2027-03-14", "02:30"],
+    ["", "01:15"],
+    ["2027-11-07", ""],
+    ["2027-11-07", "01:"],
+    ["2027-11-07", "24:00"],
+    ["2027-02-30", "01:15"],
+    ["1899-11-07", "01:15"],
+    ["2027-11-07", "01:15", "Bogus/Zone"],
+  ])
+    assert.equal(isRepeatedLocalTime(date, time, zone), false, `${date} ${time} ${zone}`);
 });
 test("weekly range uses local Mondays with DST and year/date boundaries", () => {
   const spring = weekRange("2027-03-14", "America/Denver");

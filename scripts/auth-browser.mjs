@@ -88,12 +88,41 @@ writeFileSync(join(directory, "supabase/config.toml"), config);
 let activeChild;
 let appServer;
 let backendAttempted = false;
-let cleanupStarted = false;
+let cleanupPromise;
+let interrupted = false;
+
+function stopChild(child, signal) {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null)
+    return Promise.resolve(true);
+  return new Promise((resolveStop) => {
+    function finish(stopped) {
+      clearTimeout(force);
+      clearTimeout(deadline);
+      child.off("exit", onExit);
+      child.off("close", onExit);
+      resolveStop(stopped);
+    }
+    const onExit = () => finish(true);
+    const force = setTimeout(() => child.kill("SIGKILL"), 5000).unref();
+    const deadline = setTimeout(() => {
+      child.unref();
+      finish(false);
+    }, 10_000).unref();
+    child.once("exit", onExit);
+    child.once("close", onExit);
+    child.kill(signal);
+  });
+}
+
 function cleanup() {
-  if (cleanupStarted) return;
-  cleanupStarted = true;
-  activeChild?.kill("SIGINT");
-  appServer?.kill("SIGTERM");
+  cleanupPromise ??= cleanupResources();
+  return cleanupPromise;
+}
+async function cleanupResources() {
+  const [commandStopped, serverStopped] = await Promise.all([
+    stopChild(activeChild, "SIGINT"),
+    stopChild(appServer, "SIGTERM"),
+  ]);
   let stopped = !backendAttempted;
   try {
     if (backendAttempted)
@@ -113,27 +142,46 @@ function cleanup() {
   } catch {
     /* CLI may have removed it. */
   }
-  if (stopped) rmSync(directory, { recursive: true, force: true });
-}
-process.on("SIGINT", () => {
-  cleanup();
-  process.exit(130);
-});
-process.on("SIGTERM", () => {
-  cleanup();
-  process.exit(143);
-});
-async function run(command, commandArgs, env) {
-  await new Promise((resolveRun, reject) => {
-    activeChild = spawn(command, commandArgs, { env, stdio: "inherit" });
-    activeChild.on("error", reject);
-    activeChild.on("exit", (code) =>
-      code === 0
-        ? resolveRun()
-        : reject(new Error(`Auth validation command failed (${code})`)),
+  if (!commandStopped || !serverStopped) {
+    console.error(
+      `Disposable Auth child shutdown timed out; retain ${directory}.`,
     );
-  });
-  activeChild = undefined;
+    process.exitCode = 1;
+  } else if (stopped) {
+    rmSync(directory, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
+  }
+}
+function interrupt(code) {
+  if (interrupted) return;
+  interrupted = true;
+  void cleanup().finally(() => process.exit(code));
+}
+process.on("SIGINT", () => interrupt(130));
+process.on("SIGTERM", () => interrupt(143));
+async function run(command, commandArgs, env) {
+  if (interrupted) throw new Error("Auth validation interrupted");
+  const child = spawn(command, commandArgs, { env, stdio: "inherit" });
+  activeChild = child;
+  try {
+    await new Promise((resolveRun, reject) => {
+      child.on("error", reject);
+      child.once("exit", (code, signal) => {
+        if (code === 0) {
+          resolveRun();
+        } else {
+          reject(new Error(`Auth validation command failed (${code ?? signal})`));
+        }
+      });
+    });
+    if (interrupted) throw new Error("Auth validation interrupted");
+  } finally {
+    if (activeChild === child) activeChild = undefined;
+  }
 }
 try {
   await new Promise((resolvePort, reject) => {
@@ -367,9 +415,10 @@ try {
     process.argv.includes("--database-only") ||
     process.argv.includes("--write-types")
   ) {
-    cleanup();
+    await cleanup();
     process.exit(process.exitCode || 0);
   }
+  const webDirectory = resolve(directory, "web-dist");
   const env = {
     ...process.env,
     NODE_ENV: "production",
@@ -390,12 +439,22 @@ try {
   };
   if (!env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY)
     throw new Error("Disposable public key missing");
-  await run(
-    process.execPath,
-    ["node_modules/expo/bin/cli", "export", "--platform", "web"],
-    env,
-  );
-  appServer = spawn(process.execPath, ["scripts/serve.mjs"], {
+  function exportWeb() {
+    return run(
+      process.execPath,
+      [
+        "node_modules/expo/bin/cli",
+        "export",
+        "--platform",
+        "web",
+        "--output-dir",
+        webDirectory,
+      ],
+      env,
+    );
+  }
+  await exportWeb();
+  appServer = spawn(process.execPath, ["scripts/serve.mjs", webDirectory], {
     env,
     stdio: "inherit",
   });
@@ -467,7 +526,7 @@ try {
             env,
           );
       } catch (error) {
-        if (!watch) throw error;
+        if (!watch || interrupted) throw error;
         console.error(error.message);
       }
       if (!watch) break;
@@ -484,16 +543,14 @@ try {
       );
       input.close();
       if (answer.trim() !== "r") break;
-      await run(
-        process.execPath,
-        ["node_modules/expo/bin/cli", "export", "--platform", "web"],
-        env,
-      );
+      await exportWeb();
     } while (watch);
   }
 } catch (error) {
-  console.error(error.code === "ERR_ASSERTION" ? error.stack : error.message);
-  process.exitCode = 1;
+  if (!interrupted) {
+    console.error(error.code === "ERR_ASSERTION" ? error.stack : error.message);
+    process.exitCode = 1;
+  }
 } finally {
-  cleanup();
+  await cleanup();
 }
