@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import * as UI from "@/ui/elements";
 import Link from "@/ui/link";
@@ -222,12 +222,15 @@ export function AcceptInvitation({
   // lookup bounds are never spent on partial input.
   const [invalidMessage, setInvalidMessage] = useState<string | null>(null);
   const [found, setFound] = useState(false);
+  const localInteraction = useRef(false);
 
   useEffect(
     () =>
-      onInvitation((value) => {
+      onInvitation((value, { initial }) => {
+        if (initial && localInteraction.current) return;
         setLink(value);
         const parts = invitationParts(value);
+        if (!parts) setFound(false);
         if (parts && "code" in parts) {
           setSubmittedCode(parts.code);
           setInvalidMessage(null);
@@ -250,6 +253,7 @@ export function AcceptInvitation({
         : null;
 
   function pasteAgain() {
+    localInteraction.current = true;
     setFound(false);
     setInvalidMessage(null);
     setSubmittedCode(null);
@@ -258,6 +262,7 @@ export function AcceptInvitation({
   }
 
   function checkInput() {
+    localInteraction.current = true;
     const trimmed = link.trim();
     if (!trimmed) {
       setInvalidMessage("Enter an invitation code or paste your link first.");
@@ -275,6 +280,8 @@ export function AcceptInvitation({
     if ("code" in parts) {
       setInvalidMessage(null);
       setSubmittedCode(parts.code);
+      // Checking can continue without persistence.
+      void rememberInvitation(parts.code).catch(() => {});
     }
   }
 
@@ -286,10 +293,14 @@ export function AcceptInvitation({
             value={link}
             hint="Enter an invitation code (JOIN-…) or paste the link you were sent. A family invitation adds you to that family; a circle invitation adds your family to that circle."
             onChange={(value) => {
+              localInteraction.current = true;
               setInvalidMessage(null);
               setSubmittedCode(null);
               setFound(false);
               setLink(value);
+              const parts = invitationParts(value);
+              if (parts && "token" in parts)
+                void rememberInvitation(value).catch(() => {});
             }}
           />
           {invalidMessage && !activeTarget && (
@@ -309,7 +320,6 @@ export function AcceptInvitation({
       {activeTarget && (
         <InvitationDecision
           key={invitationKey(activeTarget)}
-          link={link}
           parsed={activeTarget}
           family={family}
           membershipReady={membershipReady}
@@ -322,14 +332,12 @@ export function AcceptInvitation({
 }
 
 function InvitationDecision({
-  link,
   parsed,
   family,
   membershipReady,
   onFound,
   onPasteAgain,
 }: {
-  link: string;
   parsed: InvitationParts;
   family: ActiveFamily | null | undefined;
   membershipReady: boolean;
@@ -345,10 +353,6 @@ function InvitationDecision({
 
   useEffect(() => {
     let current = true;
-    // The signed-in user can continue checking even if persistence is unavailable.
-    void rememberInvitation("code" in parsed ? parsed.code : link).catch(
-      () => {},
-    );
     const request =
       "token" in parsed
         ? membershipAction({}, {

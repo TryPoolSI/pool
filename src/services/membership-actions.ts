@@ -3,6 +3,7 @@ import { Fields, type CommandInput } from "./fields";
 import { queryClient, revalidatePath } from "@/services/cache";
 import { familyPath, loadActiveFamily } from "@/services/active-family";
 import {
+  captureInvitation,
   forgetInvitation,
   normalizeInvitationCode,
   normalizePersonalCode,
@@ -53,14 +54,37 @@ function circleFamilyArgs(data: Fields, kind: "guardian" | "circle") {
       : {};
 }
 
+function captureAcceptedInvitation(command: string | null, data: Fields) {
+  if (command === "accept-invitation") {
+    const input = data.get("token");
+    const token = typeof input === "string" ? input.trim() : "";
+    const kind = data.get("kind");
+    if (token && /^[a-f0-9]{64}$/.test(token)) {
+      if (kind === null) return captureInvitation({ token });
+      if (kind === "guardian" || kind === "circle")
+        return captureInvitation({ kind, token });
+    }
+  }
+  if (command === "accept-invitation-code") {
+    const input = data.get("code");
+    const trimmed = typeof input === "string" ? input.trim() : "";
+    if (trimmed && trimmed.length <= 32) {
+      const code = normalizeInvitationCode(trimmed);
+      if (code) return captureInvitation({ code });
+    }
+  }
+  return null;
+}
+
 async function executeMembership(
   previous: MembershipState,
   data: Fields,
 ): Promise<MembershipState> {
-  const client = await createClient();
   // Every hidden field and previous state is untrusted. RPCs repeat authority
   // checks for callers that bypass these actions. Never log bearer tokens.
   const command = data.get("command");
+  const pending = captureAcceptedInvitation(command, data);
+  const client = await createClient();
   const familyWrite =
     command === "create-family" ||
     command === "accept-invitation" ||
@@ -264,7 +288,8 @@ async function executeMembership(
           );
         }
         await refreshMembership(user.id);
-        void forgetInvitation(token).catch(() => {});
+        if (!accepted.data) return checkBeforeRetry;
+        void forgetInvitation(pending).catch(() => {});
         return {
           message:
             effectiveKind === "guardian"
@@ -339,7 +364,7 @@ async function executeMembership(
           };
         }
         await refreshMembership(user.id);
-        void forgetInvitation(code).catch(() => {});
+        void forgetInvitation(pending).catch(() => {});
         return {
           message:
             effectiveKind === "guardian"
