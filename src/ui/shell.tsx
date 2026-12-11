@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useGlobalSearchParams, usePathname } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
+import { ACCOUNT_PATH } from "@/lib/auth/paths";
 import { useSession } from "@/services/session";
 import { familyPath, useActiveFamily } from "@/services/active-family";
 import { queryClient } from "@/services/cache";
@@ -60,8 +61,8 @@ const destinations: Destination[] = [
 const setup: Destination[] = [
   ["/app/vehicles", "Cars", "car-side"],
   ["/app/invitations", "Invitations", "mail"],
-  ["/app/profile", "Profile", "user"],
 ];
+const accountDestination: Destination = [ACCOUNT_PATH, "Account", "user"];
 const shellStyles = StyleSheet.create({
   sidebarItem: {
     justifyContent: "flex-start",
@@ -181,7 +182,7 @@ function AccountSheet({
       {links.length > 0 && (
         <View
           role="navigation"
-          accessibilityLabel="Your setup"
+          accessibilityLabel="Account menu"
           style={{ borderTopWidth: 1, borderColor: colors.line }}
         >
           {links.map((destination) => (
@@ -211,7 +212,8 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
     insets = useSafeAreaInsets(),
     { user } = useSession(),
     pathname = usePathname();
-  const { data: family } = useActiveFamily();
+  const membership = useActiveFamily();
+  const family = membership.data;
   const [refreshing, setRefreshing] = useState(false);
   const content = useRef<ScrollViewInstance>(null);
   useLiveData();
@@ -235,11 +237,17 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
   const name = context.data?.name || family?.name || "Your account";
   const sidebar = width > 1200 ? 248 : 216;
   const contentInset = mobile ? spacing.lg : width <= 1200 ? spacing.xxl : 40;
-  const myFamily: Destination | undefined = family
+  const familyDestination: Destination | undefined = family
     ? [familyPath(family.id), "My family", "users"]
-    : undefined;
-  const setupDestinations = myFamily ? [myFamily, ...setup] : setup;
-  const detail = /^\/app\/(families|circles|rides)\//.test(pathname);
+    : membership.isSuccess && family === null
+      ? ["/app/welcome", "Set up family", "users"]
+      : undefined;
+  const setupDestinations = familyDestination
+    ? [familyDestination, ...setup]
+    : setup;
+  const detail =
+    pathname === ACCOUNT_PATH ||
+    /^\/app\/(families|circles|rides)\//.test(pathname);
   const tabBottom = Math.max(insets.bottom, spacing.md);
   // From the Schedule, the plan button carries the day being looked at.
   const { date } = useGlobalSearchParams<{ date?: string }>();
@@ -324,7 +332,7 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
               <AccountSheet
                 name={name}
                 email={user?.email}
-                links={[]}
+                links={[accountDestination]}
                 triggerStyle={{ alignSelf: "stretch" }}
                 trigger={
                   <View
@@ -457,7 +465,7 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
                 <AccountSheet
                   name={name}
                   email={user?.email}
-                  links={setupDestinations}
+                  links={[accountDestination, ...setupDestinations]}
                   triggerStyle={{
                     alignSelf: "center",
                     minWidth: compactHeight,

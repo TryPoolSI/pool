@@ -84,7 +84,7 @@ test("real signup, separate sessions, token rotation, safe return paths and loca
     await two.page.reload();
     await expect(welcome(two.page)).toBeVisible();
     await signIn(one.page, one.email);
-    await expect(one.page).toHaveURL(/\/app\/profile$/);
+    await expect(one.page).toHaveURL(/\/app\/welcome$/);
     await family(one.page, "Session family", "Returning adult");
     await signOut(one.page);
     for (const next of [
@@ -148,7 +148,7 @@ for (const browserState of ["signed out", "signed in as another account"]) {
 
       if (other) {
         await signIn(page, other.email);
-        await expect(page).toHaveURL(/\/app\/profile$/);
+        await expect(page).toHaveURL(/\/app\/welcome$/);
         await signOut(page);
       }
       await signIn(page, person.email);
@@ -156,7 +156,7 @@ for (const browserState of ["signed out", "signed in as another account"]) {
         "That email and password didn’t work.",
       );
       await signIn(page, person.email, "/app", newPassword);
-      await expect(page).toHaveURL(/\/app\/profile$/);
+      await expect(page).toHaveURL(/\/app\/welcome$/);
 
       await page.goto(link);
       await choosePassword.click();
@@ -293,7 +293,7 @@ test("PKCE callback requires original browser verifier and rejects code replay",
     await expect(other).toHaveURL(/auth\/error/);
     await missing.close();
     await page.goto(callback);
-    await expect(page).toHaveURL("http://localhost:3100/app/profile");
+    await expect(page).toHaveURL("http://localhost:3100/app/welcome");
     await page.goto(callback);
     await expect(page).toHaveURL(/auth\/error/);
   } finally {

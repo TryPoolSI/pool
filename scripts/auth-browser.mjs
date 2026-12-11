@@ -52,7 +52,7 @@ function disposableSupabase(commandArgs, options = {}) {
 }
 mkdirSync(join(directory, "supabase"), { recursive: true });
 mkdirSync(join(directory, "auth/email"), { recursive: true });
-for (const template of ["confirmation", "recovery"])
+for (const template of ["confirmation", "recovery", "email-change"])
   copyFileSync(
     `auth/email/${template}.html`,
     join(directory, `auth/email/${template}.html`),

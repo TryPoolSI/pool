@@ -162,7 +162,7 @@ test("R8 shared layouts retain desktop composition, mobile navigation, keyboard 
     );
     await page.setViewportSize({ width: 390, height: 844 });
     // An account without a family lands on the welcome form, already open.
-    await page.goto("/app/profile");
+    await page.goto("/app/welcome");
     await expect(
       page.getByRole("heading", { level: 1, name: "Welcome to Pool" }),
     ).toBeVisible();
@@ -189,6 +189,13 @@ test("R8 shared layouts retain desktop composition, mobile navigation, keyboard 
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Presentation family");
     // Following a link from the sheet closes it; it hands focus back as it goes.
     await expect(dialog).toHaveCount(0);
+    await menu.click();
+    await dialog.getByRole("link", { name: "Account", exact: true }).click();
+    await expect(page).toHaveURL(/\/app\/account$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Account" })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Go back", exact: true }).click();
+    await expect(page).toHaveURL(familyUrl);
     const createCircle = page.getByRole("button", {
       name: "Create a circle",
       exact: true,
@@ -232,7 +239,7 @@ test("R8 shared layouts retain desktop composition, mobile navigation, keyboard 
     for (const path of [
       familyUrl,
       "/app/invitations",
-      "/app/profile",
+      "/app/account",
       "/app/vehicles",
       "/app/driving",
       "/app/attention",
@@ -278,14 +285,12 @@ test("R8 shared layouts retain desktop composition, mobile navigation, keyboard 
     );
     expect(iconOffsets).toHaveLength(4);
     expect(new Set(iconOffsets).size).toBe(1);
-    // Setup lives in the sidebar on a wide screen, and the account row opens
-    // the same sheet without repeating those links.
+    // Setup lives in the sidebar. The account row opens account controls.
     const setup = page.getByRole("navigation", { name: "Your setup", exact: true });
     await expect(setup.getByRole("link")).toHaveText([
       "My family",
       "Cars",
       "Invitations",
-      "Profile",
     ]);
     await expect(setup.getByRole("link", { name: "My family", exact: true })).toHaveAttribute(
       "href",
@@ -293,7 +298,7 @@ test("R8 shared layouts retain desktop composition, mobile navigation, keyboard 
     );
     await menu.click();
     await expect(closeAccount).toBeFocused();
-    await expect(dialog.getByRole("link")).toHaveCount(0);
+    await expect(dialog.getByRole("link")).toHaveText(["Account"]);
     await expect(dialog.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
     await accessible(page);
     await page.keyboard.press("Escape");

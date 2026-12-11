@@ -81,7 +81,7 @@ function HomeContent({ circles }: { circles: { id: string; name: string }[] }) {
           <EmptyState
             icon="users"
             title="Start a circle"
-            href={family ? familyPath(family.id) : "/app/profile"}
+            href={family ? familyPath(family.id) : "/app/welcome"}
             action="Create a circle"
           >
             A circle is the group of families you share rides with: a team, a
@@ -105,7 +105,7 @@ export default function Application() {
       membership.data === null &&
       !membership.isFetching
     )
-      return <Redirect href="/app/profile" />;
+      return <Redirect href="/app/welcome" />;
     return <FamilyMembershipStatus membership={membership} />;
   }
   return <Home />;

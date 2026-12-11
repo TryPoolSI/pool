@@ -33,6 +33,7 @@ test("return paths stay inside /app after decoding and normalization", () => {
   assert.equal(appReturnPath("/app/settings?tab=one"), "/app/settings?tab=one");
   assert.equal(emailLinkType("invite"), null);
   assert.equal(emailLinkType("recovery"), "recovery");
+  assert.equal(emailLinkType("email_change"), "email_change");
   assert.equal(validTokenHash("a".repeat(64)), true);
   assert.equal(validTokenHash("pkce_" + "a".repeat(56)), true);
   assert.equal(validTokenHash("a&next=//evil.example"), false);

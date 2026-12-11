@@ -1,3 +1,4 @@
+export const ACCOUNT_PATH = "/app/account";
 export const INVITATIONS_PATH = "/app/invitations";
 export const INVITATION_SIGN_IN = "/sign-in?next=/app/invitations";
 export const INVITATION_SIGN_UP = "/sign-up?next=/app/invitations";
@@ -28,8 +29,12 @@ export function appReturnPath(value: unknown): string {
   return "/app";
 }
 
-export function emailLinkType(value: unknown): "signup" | "recovery" | null {
-  return value === "signup" || value === "recovery" ? value : null;
+export function emailLinkType(
+  value: unknown,
+): "signup" | "recovery" | "email_change" | null {
+  return value === "signup" || value === "recovery" || value === "email_change"
+    ? value
+    : null;
 }
 
 export function validTokenHash(value: unknown): value is string {

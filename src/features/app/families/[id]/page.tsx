@@ -237,7 +237,7 @@ const FamilyPage = createScreen(
               tone="danger"
               successMessage={`You left ${family.name}`}
               onResult={(result) => {
-                if (!result.error) router.replace("/app/profile");
+                if (!result.error) router.replace("/app/welcome");
               }}
             >
               <ConfirmRemoval>Leave {family.name}</ConfirmRemoval>

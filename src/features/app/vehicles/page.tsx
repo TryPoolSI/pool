@@ -4,6 +4,7 @@ import Link from "@/ui/link";
 import { CommandForm } from "@/ui/command-form";
 import { colors } from "@/ui/styles";
 import { createClient } from "@/lib/supabase/client";
+import { loadActiveFamily } from "@/services/active-family";
 import { driverAction } from "@/services/driver-actions";
 import { PageHeading, ActionDialog, Disclosure, Icon } from "../presentation";
 import { AddVehicleForm } from "../driver-form";
@@ -11,19 +12,14 @@ import { CarRow, seatCount, type Car } from "../families/family-vehicle-setup";
 
 async function loadVehicles() {
   const client = await createClient();
-  const [vehicles, profiles] = await Promise.all([
+  const [vehicles, auth] = await Promise.all([
     client.from("vehicles").select("*").order("created_at"),
     client.auth.getUser(),
   ]);
-  if (vehicles.error || profiles.error)
+  if (vehicles.error || !auth.data.user)
     throw new Error("Pool couldn’t load your cars.");
-  const profile = await client
-    .from("profiles")
-    .select("id")
-    .eq("id", profiles.data.user!.id)
-    .maybeSingle();
-  if (profile.error) throw new Error("Pool couldn’t load your cars.");
-  return { model: { vehicles, profile } };
+  const family = await loadActiveFamily(client, auth.data.user.id);
+  return { model: { vehicles: vehicles.data, family } };
 }
 
 // A removed car comes back with the name and seats it had.
@@ -58,15 +54,16 @@ function RestoreCar({ car }: { car: Car }) {
   );
 }
 
-const Vehicles = createScreen(loadVehicles, ({ vehicles, profile }) => {
-  const active = vehicles.data.filter((car) => !car.retired_at);
-  const removed = vehicles.data.filter((car) => car.retired_at);
+const Vehicles = createScreen(loadVehicles, ({ vehicles, family }) => {
+  const active = vehicles.filter((car) => !car.retired_at);
+  const removed = vehicles.filter((car) => car.retired_at);
+  const canManageCars = Boolean(family) || vehicles.length > 0;
   return (
     <>
       <PageHeading
         title="Your cars"
         action={
-          profile.data && active.length > 0 ? (
+          active.length > 0 ? (
             <ActionDialog title="Add a car">
               <AddVehicleForm />
             </ActionDialog>
@@ -75,12 +72,12 @@ const Vehicles = createScreen(loadVehicles, ({ vehicles, profile }) => {
       >
         The cars you drive for rides.
       </PageHeading>
-      {!profile.data ? (
+      {!canManageCars ? (
         <UI.Section>
           <UI.Paragraph style={{ marginTop: 0 }}>
             Set up your family first, then add the car you drive.
           </UI.Paragraph>
-          <Link className="button primary" href="/app/profile">
+          <Link className="button primary" href="/app/welcome">
             Set up your family
           </Link>
         </UI.Section>

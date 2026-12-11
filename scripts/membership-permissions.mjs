@@ -189,6 +189,43 @@ export async function permissionTests(status, sql) {
   assert.ifError(safeProfiles.error);
   assert.equal(safeProfiles.data.length, 2);
   assert.deepEqual(Object.keys(safeProfiles.data[0]).sort(), ["created_at", "display_name", "id"]);
+  const accountDetails = {
+    p_display_name: "Updated Oak owner",
+    p_phone: "+1 303 555 0100",
+    p_home_address: "123 Example Street",
+  };
+  await denied(anon, "save_account_details", accountDetails, "42501");
+  await denied(owner.client, "save_account_details", { ...accountDetails, p_id: guardian.id });
+  await denied(owner.client, "save_account_details", { ...accountDetails, p_home_address: "a".repeat(501) }, "PT400");
+  assert.ok((await anon.from("account_details").select("id")).error);
+  await ok(owner.client, "save_account_details", accountDetails);
+  const ownDetails = await owner.client.from("profiles")
+    .select("display_name,account_details(phone,home_address)").eq("id", owner.id).single();
+  assert.ifError(ownDetails.error);
+  assert.deepEqual(ownDetails.data, {
+    display_name: accountDetails.p_display_name,
+    account_details: { phone: accountDetails.p_phone, home_address: accountDetails.p_home_address },
+  });
+  const guardianView = await guardian.client.from("profiles")
+    .select("display_name,account_details(phone,home_address)").eq("id", owner.id).single();
+  assert.ifError(guardianView.error);
+  assert.deepEqual(guardianView.data, { display_name: accountDetails.p_display_name, account_details: null });
+  const otherDetails = await guardian.client.from("account_details").select("*").eq("id", owner.id);
+  assert.ifError(otherDetails.error);
+  assert.deepEqual(otherDetails.data, []);
+  for (const client of [owner.client, guardian.client]) {
+    assert.equal((await client.from("account_details").update({ phone: null }).eq("id", owner.id)).error?.code, "42501");
+  }
+  const [cleared] = await ok(owner.client, "save_account_details", {
+    p_display_name: "Oak owner",
+    p_phone: " ",
+  });
+  assert.deepEqual(cleared, { display_name: "Oak owner", phone: null, home_address: null });
+  await ok(newcomer.client, "save_account_details", { p_display_name: "Invited adult" });
+  await denied(newcomer.client, "save_vehicle", {
+    p_id: crypto.randomUUID(), p_label: "Premature car", p_passenger_seats: 4,
+    p_version: 0, p_retire: false,
+  }, "PT404");
   const circleInvite = await invite("circle", other.email);
   await denied(other.client, "accept_invitation", acceptArgs(circleInvite, "circle", { p_family_id: family }), "PT404");
   await denied(owner.client, "accept_invitation", acceptArgs(circleInvite, "circle", { p_new_family_name: "Wrong recipient family" }), "PT404");

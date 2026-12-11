@@ -7,6 +7,7 @@ import { registerAuthTestLoader } from "./auth-test-loader.mjs";
 const loader = registerAuthTestLoader();
 const auth = {};
 const emailAuth = {};
+const emailUpdateAuth = {};
 let invitation = null;
 const identity = {
   id: "one",
@@ -17,6 +18,7 @@ mock.module(new URL("../src/lib/supabase/client.ts", import.meta.url).href, {
   exports: {
     createClient: () => ({ auth }),
     createEmailActionClient: () => ({ auth: emailAuth }),
+    createEmailUpdateClient: () => ({ auth: emailUpdateAuth }),
   },
 });
 mock.module(new URL("../src/lib/supabase/storage.ts", import.meta.url).href, {
@@ -48,6 +50,12 @@ beforeEach(() => {
     data: { user: identity },
     error: null,
   }));
+  auth.getSession = mock.fn(async () => ({
+    data: { session: { user: identity, access_token: "access-token", refresh_token: "refresh-token" } },
+  }));
+  emailUpdateAuth.setSession = mock.fn(async () => ({ data: { user: identity }, error: null }));
+  emailUpdateAuth.updateUser = mock.fn(async () => ({ error: null }));
+  emailUpdateAuth.dispose = mock.fn(async () => {});
   emailAuth.resend = mock.fn(async () => ({ error: null }));
   emailAuth.verifyOtp = mock.fn(async () => ({
     data: { user: identity },
@@ -59,6 +67,25 @@ function form(fields) {
   for (const [key, value] of Object.entries(fields)) data.set(key, value);
   return data;
 }
+
+test("email change uses the verified account from the form and the project's email links", async () => {
+  const fields = form({ email: "  New@Example.test  ", next: "https://evil.example" });
+  assert.match((await actions.requestEmailChange("another-account", fields)).error, /Sign in again/);
+  assert.equal(emailUpdateAuth.setSession.mock.callCount(), 0);
+
+  emailUpdateAuth.setSession.mock.mockImplementationOnce(async () => ({
+    data: { user: { ...identity, id: "another-account" } },
+    error: null,
+  }));
+  assert.match((await actions.requestEmailChange(identity.id, fields)).error, /Sign in again/);
+  assert.equal(emailUpdateAuth.updateUser.mock.callCount(), 0);
+
+  const state = await actions.requestEmailChange(identity.id, fields);
+  assert.match(state.message, /Check both one@example.test and new@example.test/);
+  assert.deepEqual(emailUpdateAuth.updateUser.mock.calls[0].arguments, [{ email: "new@example.test" }]);
+  assert.equal(auth.updateUser.mock.callCount(), 0);
+  assert.equal(emailUpdateAuth.dispose.mock.callCount(), 2);
+});
 
 test("sign-in rejects provider errors/unconfirmed identities and validates the destination", async () => {
   const data = form({

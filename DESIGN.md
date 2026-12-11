@@ -256,7 +256,7 @@ Content never sits on glass: cards, forms, sheets and lists stay opaque so text 
 
 ## Layout
 
-- **Phone (650px and under).** A glass top bar holds the wordmark (or a back button on detail screens) and the account avatar. Content scrolls underneath. A floating glass tab bar holds Home, Today, Schedule and Driving; the round plan button sits beside it. Setup destinations (My family, Vehicles, Invitations, Profile) and Sign out live in the Account sheet behind the avatar.
+- **Phone (650px and under).** A glass top bar holds the wordmark (or a back button on detail screens) and the account avatar. Content scrolls underneath. A floating glass tab bar holds Home, Today, Schedule and Driving; the round plan button sits beside it. Account, setup destinations (My family or Set up family, Cars, and Invitations), and Sign out live in the sheet behind the avatar. On wider screens the sidebar holds setup destinations and the avatar sheet holds Account and Sign out.
 - **Wider screens.** A `tint` sidebar holds the wordmark, a primary "Plan a ride" button, the four destinations, the setup destinations and the account row. There is no top bar.
 - Content is capped at 1120px. Forms are capped at 640px. Lists become two columns above 900px.
 - Breakpoints: 650, 900, 1200. Layout must reflow at 320px without horizontal scroll.

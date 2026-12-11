@@ -11,9 +11,9 @@ if (
 
 export default defineConfig({
   testDir: "./tests/auth",
-  // Overlap the real JWT expiry wait with other journeys. Screenshot captures
-  // share filenames and still run in order.
-  workers: process.env.POOL_SCREENSHOTS_DIR ? 1 : 2,
+  // Overlap the real JWT expiry wait with other journeys across runner CPUs.
+  // Screenshot captures share filenames and still run in order.
+  workers: process.env.POOL_SCREENSHOTS_DIR ? 1 : 4,
   timeout: 180_000,
   expect: { timeout: 10_000 },
   retries: 0,

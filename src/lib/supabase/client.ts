@@ -9,6 +9,7 @@ import { storage } from "./storage";
 import type { Database } from "./database.types";
 let client: SupabaseClient<Database> | undefined;
 let emailActionClient: SupabaseClient<Database> | undefined;
+let emailUpdateAttempt = 0;
 export function createClient() {
   if (!client) {
     const { url, key } = publicConfig();
@@ -28,20 +29,25 @@ export function createClient() {
 }
 
 export function createEmailActionClient() {
-  if (!emailActionClient) {
-    const { url, key } = publicConfig();
-    // OTP verification can return a session. Keep it separate from Pool's
-    // signed-in account, including sessions in other tabs.
-    emailActionClient = supabaseClient<Database>(url, key, {
-      auth: {
-        storageKey: "pool-email-action",
-        persistSession: false,
-        autoRefreshToken: false,
-        detectSessionInUrl: false,
-        skipAutoInitialize: true,
-        flowType: "implicit",
-      },
-    });
-  }
-  return emailActionClient;
+  // OTP verification can return a session. Keep it separate from Pool's
+  // signed-in account, including sessions in other tabs.
+  return (emailActionClient ??= createIsolatedEmailClient("pool-email-action"));
+}
+
+export function createEmailUpdateClient() {
+  return createIsolatedEmailClient(`pool-email-update-${++emailUpdateAttempt}`);
+}
+
+function createIsolatedEmailClient(storageKey: string) {
+  const { url, key } = publicConfig();
+  return supabaseClient<Database>(url, key, {
+    auth: {
+      storageKey,
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      skipAutoInitialize: true,
+      flowType: "implicit",
+    },
+  });
 }

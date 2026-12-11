@@ -212,7 +212,7 @@ const NewRide = createScreen(loadNewRide, (model) => (
         <EmptyState
           title="Set up your family first"
           icon="users"
-          href="/app/profile"
+          href="/app/welcome"
           action="Set up family"
         >
           Rides are planned for the children in your family.

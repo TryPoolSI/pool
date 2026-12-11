@@ -1,8 +1,9 @@
 # Families, circles and invitations (R3)
 
-A confirmed adult without an active family lands in **Profile** at `/app/profile`.
-Choose **Create a family** and enter your personal name and family name. Creation
-saves their profile and owner membership in one transaction. Open a family to
+A confirmed adult without an active family lands at `/app/welcome` to set up a
+family or use an invitation. Enter a family name and your name if you haven’t
+saved it in Account, then choose **Create family**. Creation saves the display
+name and owner membership in one transaction. Open a family to
 see guardians, invite a guardian, remove membership, or create a circle. Family
 owners manage guardians.
 Guardians may leave their own family. The last owner cannot leave or be removed.
@@ -31,8 +32,8 @@ if lost. Owners/coordinators see only their own scope's invitation email history
 ordinary guardians and circle members cannot enumerate invitation records.
 
 Ask a family owner for a guardian invitation to join an existing family. Open
-the link, paste it from **Have an invitation link?** on Sign in, or choose
-**Join a family** in Profile to paste it after signing in. Use the invited,
+the link, paste it from **Have an invitation link?** on Sign in, or open
+**Invitations** to paste it after signing in. Use the invited,
 confirmed email. **Use a different account** returns to sign-in with the same
 invitation. The capability is in the URL fragment and is removed from the
 address bar after capture. No GET checks or consumes it.
@@ -50,8 +51,9 @@ revokes outstanding circle links addressed to that family's current owners.
 
 ## Database boundary
 
-All six application tables have RLS and explicit grants. Profiles contain only
-UUID, display name and creation time; self and current co-guardians can read them.
+Application tables have RLS and explicit grants. Profiles contain UUID, display
+name and creation time. Self and current co-guardians can read them. Phone and
+home address are optional Account details readable only by their owner.
 Families/guardian rosters are private to active family members. Circle members see
 circle metadata and a limited family-name roster, not other family records,
 profiles or Auth emails. Invitation tables have no client SELECT or write grants,
