@@ -43,6 +43,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
+          cache: npm
       - run: npm ci
       - name: Preserve inherited migration history
         run: node scripts/check-migration-history.mjs
@@ -65,10 +66,8 @@ jobs:
 
   ios:
     name: ios
-    # Use the Intel pool to avoid hosted Apple Silicon capacity cancellations.
-    runs-on: macos-26-intel
-    # A cold Intel build can take most of an hour before the simulator smoke test.
-    timeout-minutes: 65
+    runs-on: macos-26
+    timeout-minutes: 45
     env:
       EXPO_NO_DOTENV: "1"
       EXPO_NO_TELEMETRY: "1"
@@ -82,9 +81,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .nvmrc
+          cache: npm
       - run: npm ci
       - run: npm run test:components
       - name: Install native UI test runner
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: brew install mobile-dev-inc/tap/maestro
       - name: Record native toolchain
         id: native-toolchain
