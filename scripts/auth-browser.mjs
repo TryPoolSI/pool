@@ -60,8 +60,8 @@ for (const template of ["confirmation", "recovery", "email-change"])
 // A native flow starts a separate UI driver for each stage; keep captured mail
 // valid across those launches. Browser expiry journeys retain their short TTL.
 let config = readFileSync("supabase/config.toml", "utf8")
+  .replaceAll(/^((?:shadow_)?port\s*=\s*)543(\d\d)$/gm, "$1553$2")
   .replace('project_id = "pool"', `project_id = "${project}"`)
-  .replaceAll("543", "553")
   .replace(
     'site_url = "http://localhost:3000"',
     'site_url = "http://localhost:3100"\njwt_expiry = 120',
