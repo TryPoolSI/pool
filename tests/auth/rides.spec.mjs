@@ -58,6 +58,21 @@ const days = (page) =>
   page.getByRole("tablist", { name: "Days this week", exact: true });
 const dayTab = (page, date) =>
   days(page).getByRole("tab", { name: new RegExp(`^${dayName(date)},`) });
+const scheduleView = (page, name) =>
+  page.getByRole("radiogroup", { name: "Schedule view" })
+    .getByRole("radio", { name, exact: true });
+const monthCell = (page, date) => {
+  const day = new Intl.DateTimeFormat("en", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T12:00:00Z`));
+  return page.getByRole("grid").getByRole("gridcell", {
+    name: new RegExp(`^${day}(?:,|$)`),
+  });
+};
 const field = (page, label) => page.getByLabel(label, { exact: true });
 const button = (scope, name) =>
   scope.getByRole("button", { name, exact: true });
@@ -687,6 +702,56 @@ test("Schedule opens a dated planner and shares named routes only within the fam
     await expect(page.getByText(/· 3:00 – 3:40\sPM$/)).toBeVisible();
     await expect(page.getByText(/GMT|UTC|Denver/)).toHaveCount(0);
 
+    await visit(page, weekUrl);
+    await scheduleView(page, "Month").click();
+    const rideDay = monthCell(page, thursday);
+    const nextDay = monthCell(page, friday);
+    await expect(rideDay).toHaveAttribute("aria-selected", "true");
+    await expect(rideDay).toHaveAccessibleName(/1 ride.*needs attention/);
+    await expect(page.getByRole("link", { name: /School → Soccer/ })).toBeVisible();
+    await captureState(page, "schedule-month");
+    await rideDay.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(nextDay).toBeFocused();
+    await expect(rideDay).toHaveAttribute("aria-selected", "true");
+    await rideDay.click();
+    await expect(rideDay).toHaveAttribute("tabindex", "0");
+    await page.keyboard.press("ArrowRight");
+    await expect(nextDay).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(nextDay).toHaveAttribute("aria-selected", "true");
+    await scheduleView(page, "Week").click();
+    await expect(dayTab(page, friday)).toHaveAttribute("aria-selected", "true");
+
+    const year = thursday.slice(0, 4);
+    const nextYear = Number(year) + 1;
+    await visit(page, `/app/schedule?view=month&date=${year}-12-31`);
+    const decemberEnd = monthCell(page, `${year}-12-31`);
+    await expect(decemberEnd).toHaveAttribute("aria-selected", "true");
+    await decemberEnd.focus();
+    await page.keyboard.press("PageDown");
+    const januaryEnd = monthCell(page, `${nextYear}-01-31`);
+    await expect(januaryEnd).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`date=${year}-12-31`));
+    await page.keyboard.press("Space");
+    await expect(januaryEnd).toHaveAttribute("aria-selected", "true");
+    await button(page, "Previous month").click();
+    await expect(monthCell(page, `${year}-12-01`)).toHaveAttribute("aria-selected", "true");
+    await button(page, "Next month").click();
+    await expect(monthCell(page, `${nextYear}-01-01`)).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("navigation", { name: "Months" })
+      .getByRole("button", { name: "Today", exact: true }).click();
+    await expect(scheduleView(page, "Month")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByRole("gridcell", { selected: true })).toHaveAccessibleName(/, today\b/);
+
+    await visit(page, "/app/schedule?view=month&date=2026-03-01");
+    const marchStart = monthCell(page, "2026-03-01");
+    await marchStart.focus();
+    await page.keyboard.press("PageDown");
+    await expect(monthCell(page, "2026-04-01")).toBeFocused();
+    await button(page, "Previous month").click();
+    await expect(marchStart).toHaveAttribute("tabindex", "0");
+
     phone = await browser.newContext({
       hasTouch: true,
       viewport: { width: 320, height: 750 },
@@ -711,6 +776,29 @@ test("Schedule opens a dated planner and shares named routes only within the fam
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    await scheduleView(phonePage, "Month").tap();
+    const calendar = phonePage.getByRole("grid");
+    await expect(calendar.getByRole("columnheader")).toHaveCount(7);
+    await expect(monthCell(phonePage, thursday)).toHaveAttribute("aria-selected", "true");
+    const cells = await calendar.getByRole("gridcell").all();
+    expect([28, 35, 42]).toContain(cells.length);
+    for (const cell of cells) {
+      const bounds = await cell.boundingBox();
+      expect(bounds.width).toBeGreaterThanOrEqual(44);
+      expect(bounds.height).toBeGreaterThanOrEqual(44);
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+    }
+    expect(await phonePage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await monthCell(phonePage, saturday).tap();
+    await expect(monthCell(phonePage, saturday)).toHaveAttribute("aria-selected", "true");
+    await expect(phonePage.getByRole("main").getByRole("link", { name: "Plan a ride" })).toHaveAttribute(
+      "href",
+      `/app/rides/new?date=${saturday}`,
+    );
+    await scheduleView(phonePage, "Week").tap();
+    await expect(dayTab(phonePage, saturday)).toHaveAttribute("aria-selected", "true");
+    await dayTab(phonePage, shift(saturday, 1)).tap();
     await dayTab(phonePage, saturday).tap();
     await expect(dayTab(phonePage, saturday)).toHaveAttribute(
       "aria-selected",
