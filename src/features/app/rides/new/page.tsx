@@ -127,7 +127,8 @@ function Planner({
   const [circleId, setCircleId] = useState(
     circles.find((circle) => circle.id === preferred)?.id ?? circles[0].id,
   );
-  // Shown only after the server says the chosen hour happens twice.
+  const [timezone] = useState(deviceTimezone);
+  // Once prompted, keep choices available to correct later validation errors.
   const [repeatedHour, setRepeatedHour] = useState(false);
   const circle = circles.find((item) => item.id === circleId) ?? circles[0];
   return (
@@ -137,12 +138,12 @@ function Planner({
         ride_id: rideId,
         family_id: family.id,
         circle_id: circle.id,
-        timezone: deviceTimezone(),
+        timezone,
       }}
       label="Create ride"
-      onResult={(result) =>
-        setRepeatedHour(Boolean(result.error?.includes("occurs twice")))
-      }
+      onResult={(result) => {
+        if (result.error?.includes("occurs twice")) setRepeatedHour(true);
+      }}
     >
       {circles.length > 1 && (
         <UI.Label>
@@ -162,7 +163,11 @@ function Planner({
       )}
       <UI.Box className="form-section">
         <UI.Heading2>When</UI.Heading2>
-        <WhenFields initialDate={date} repeatedHour={repeatedHour} />
+        <WhenFields
+          initialDate={date}
+          repeatedHour={repeatedHour}
+          timezone={timezone}
+        />
       </UI.Box>
       <RideRouteFields familyId={family.id} />
       <UI.Box className="form-section">

@@ -23,11 +23,10 @@ export function localDate(value: string) {
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) throw new Error("Choose a valid date.");
   return date;
 }
-// Resolve wall time using actual zone offsets. Gaps are rejected. Repeated hours
-// require an explicit occurrence; neither JS Date nor Postgres silently picks one.
-export function zonedInstant(local: string, zone: string, occurrence = "reject") {
-  validTimezone(zone);
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local) || !["reject", "earlier", "later"].includes(occurrence)) throw new Error("Choose a date and a time.");
+const wallTimePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
+// Find all instants that round-trip to this wall time using actual zone offsets.
+function wallInstants(local: string, zone: string) {
   localDate(local.slice(0, 10));
   if (Number(local.slice(11, 13)) > 23 || Number(local.slice(14, 16)) > 59) throw new Error("Choose a time.");
   const nominal = Date.parse(`${local}:00Z`);
@@ -43,7 +42,25 @@ export function zonedInstant(local: string, zone: string, occurrence = "reject")
     const candidate = nominal - offset;
     if (wall(candidate) === `${local}:00`) matches.add(candidate);
   }
-  const instants = [...matches].sort((a, b) => a - b);
+  return [...matches].sort((a, b) => a - b);
+}
+
+// The draft may be incomplete or invalid while the planner is being edited.
+export function isRepeatedLocalTime(date: string, time: string, zone: string) {
+  const local = `${date}T${time}`;
+  if (!wallTimePattern.test(local)) return false;
+  try {
+    return wallInstants(local, validTimezone(zone)).length > 1;
+  } catch {
+    return false;
+  }
+}
+
+// Gaps are rejected and repeated hours require an explicit occurrence.
+export function zonedInstant(local: string, zone: string, occurrence = "reject") {
+  validTimezone(zone);
+  if (!wallTimePattern.test(local) || !["reject", "earlier", "later"].includes(occurrence)) throw new Error("Choose a date and a time.");
+  const instants = wallInstants(local, zone);
   if (!instants.length) throw new Error("That time is skipped when the clocks go forward. Choose another time.");
   if (instants.length > 1 && occurrence === "reject") throw new Error("That hour occurs twice when the clocks go back. Choose the earlier or later one below.");
   return new Date(occurrence === "later" ? instants.at(-1)! : instants[0]).toISOString();
