@@ -111,10 +111,20 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const server = appServer();
-  server.listen(
-    Number(process.env.PORT || 3000),
-    process.env.HOSTNAME || "127.0.0.1",
-    () => console.log("Pool web ready"),
-  );
+  const directory = process.argv[2];
+  if (process.argv.length > 3 || directory === "") {
+    console.error("Usage: node scripts/serve.mjs [directory]");
+    process.exitCode = 1;
+  } else {
+    const server = appServer({ directory });
+    server.listen(
+      Number(process.env.PORT || 3000),
+      process.env.HOSTNAME || "127.0.0.1",
+      () => {
+        const { address, port } = server.address();
+        const host = address.includes(":") ? `[${address}]` : address;
+        console.log(`Pool web ready on http://${host}:${port}`);
+      },
+    );
+  }
 }
