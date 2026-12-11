@@ -8,6 +8,11 @@ appId: dev.pool.prototype
     visible: Share the driving
     timeout: 60000
 - openLink: pool:///sign-up
+# On hosted simulators, the iOS "Open in Pool?" prompt can appear after
+# tapOn's default timeout. Wait for either the prompt or the destination.
+- extendedWaitUntil:
+    visible: "^(Open|Create your Pool account)$"
+    timeout: 120000
 - tapOn:
     text: "^Open$"
     optional: true
@@ -25,6 +30,9 @@ appId: dev.pool.prototype
     visible: Share the driving
     timeout: 60000
 - openLink: pool:///sign-in
+- extendedWaitUntil:
+    visible: "^(Open|Sign in to Pool)$"
+    timeout: 120000
 - tapOn:
     text: "^Open$"
     optional: true
