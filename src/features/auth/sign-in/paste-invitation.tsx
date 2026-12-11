@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { INVITATIONS_PATH } from "@/lib/auth/paths";
 import {
   invitationParts,
+  isCurrentInvitationGeneration,
   looksLikePersonalCode,
   onInvitation,
   rememberInvitation,
@@ -58,11 +59,13 @@ export function PasteInvitation() {
               };
             }
             const valid = invitationParts(link);
+            let savedGeneration: number;
             try {
-              await rememberInvitation(link);
+              savedGeneration = await rememberInvitation(link, {
+                rollbackOnError: true,
+              });
             } catch {
               setSavedCount(0);
-              void rememberInvitation("").catch(() => {});
               return {
                 error:
                   "Pool couldn’t keep that invitation. Try again, or sign in first and enter it under Invitations.",
@@ -72,6 +75,7 @@ export function PasteInvitation() {
               setSavedCount(0);
               return { error: invalidInvitationLink };
             }
+            if (!isCurrentInvitationGeneration(savedGeneration)) return {};
             router.setParams({ next: INVITATIONS_PATH });
             setLink("");
             setOpen(false);

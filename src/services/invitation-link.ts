@@ -2,9 +2,17 @@ import { INVITATIONS_PATH } from "@/lib/auth/paths";
 import { storage } from "@/lib/supabase/storage";
 
 const key = "pool-pending-invitation";
-const listeners = new Set<(value: string) => void>();
+type InvitationListener = (
+  value: string,
+  delivery: { initial: boolean },
+) => void;
+const subscriptions = new Set<{
+  callback: InvitationListener;
+  active: boolean;
+}>();
 let currentLink: string | undefined;
-let writes = Promise.resolve();
+let generation = 0;
+let writes: Promise<unknown> = Promise.resolve();
 
 const CODE_BODY = "[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}";
 const INVITATION_CODE_RE = new RegExp(`^JOIN${CODE_BODY}$`);
@@ -100,20 +108,36 @@ export function invitationKey(parts: InvitationParts) {
     : `code:${parts.code}`;
 }
 
-export function onInvitation(callback: (value: string) => void) {
-  listeners.add(callback);
-  if (currentLink !== undefined) callback(currentLink);
+export function onInvitation(callback: InvitationListener) {
+  const subscription = { callback, active: true };
+  subscriptions.add(subscription);
+  const startGeneration = generation;
+  if (currentLink !== undefined) callback(currentLink, { initial: true });
   else {
     void pendingInvitation()
       .then((value) => {
-        if (listeners.has(callback) && currentLink === undefined)
-          callback(value);
+        if (
+          subscription.active &&
+          isCurrentInvitationGeneration(startGeneration)
+        )
+          callback(value, { initial: true });
       })
       .catch(() => {});
   }
   return () => {
-    listeners.delete(callback);
+    subscription.active = false;
+    subscriptions.delete(subscription);
   };
+}
+
+function notifyInvitation(value: string, expectedGeneration: number) {
+  for (const subscription of [...subscriptions]) {
+    if (
+      subscription.active &&
+      isCurrentInvitationGeneration(expectedGeneration)
+    )
+      subscription.callback(value, { initial: false });
+  }
 }
 
 function storedInvitationValue(value: string) {
@@ -122,22 +146,52 @@ function storedInvitationValue(value: string) {
   return "code" in parts ? parts.code : value.trim();
 }
 
-function saveInvitation(link: string) {
-  const value = storedInvitationValue(link);
+function replaceInvitation(value: string) {
   currentLink = value;
-  const write = writes.then(async () => {
-    if (value) await storage.setItem(key, value);
-    else await storage.removeItem(key);
-  });
-  writes = write.catch(() => {});
-  return write;
+  return ++generation;
 }
 
-export function rememberInvitation(value: string) {
+export function isCurrentInvitationGeneration(expectedGeneration: number) {
+  return generation === expectedGeneration;
+}
+
+function saveInvitation(value: string, rollbackOnError: boolean) {
+  const savedGeneration = replaceInvitation(value);
+  const write = writes.then(async () => {
+    try {
+      if (value) await storage.setItem(key, value);
+      else await storage.removeItem(key);
+    } catch (error) {
+      if (
+        value &&
+        rollbackOnError &&
+        isCurrentInvitationGeneration(savedGeneration)
+      ) {
+        const clearedGeneration = replaceInvitation("");
+        notifyInvitation("", clearedGeneration);
+        // The failed write may have published its value or left an older one.
+        // Remove it in this queue slot before any newer write can publish.
+        try {
+          await storage.removeItem(key);
+        } catch {
+          // The caller must receive the original save error.
+        }
+      }
+      throw error;
+    }
+    return savedGeneration;
+  });
+  writes = write.catch(() => {});
+  return { write, savedGeneration };
+}
+
+export function rememberInvitation(
+  value: string,
+  { rollbackOnError = false } = {},
+) {
   const stored = storedInvitationValue(value);
-  const link = stored || value.trim();
-  const write = saveInvitation(value);
-  listeners.forEach((callback) => callback(link));
+  const { write, savedGeneration } = saveInvitation(stored, rollbackOnError);
+  notifyInvitation(stored || value.trim(), savedGeneration);
   return write;
 }
 
@@ -147,15 +201,17 @@ export async function pendingInvitation() {
   return invitationParts(link) ? link : "";
 }
 
-export async function forgetInvitation(tokenOrCode: string) {
-  const stored = await pendingInvitation();
-  const link = currentLink ?? stored;
+export function captureInvitation(parts: InvitationParts) {
+  return { key: invitationKey(parts), generation };
+}
+
+export async function forgetInvitation(
+  captured: ReturnType<typeof captureInvitation> | null,
+) {
+  if (!captured || !isCurrentInvitationGeneration(captured.generation)) return;
+  const link = currentLink ?? (await pendingInvitation());
+  if (!isCurrentInvitationGeneration(captured.generation)) return;
   const parts = invitationParts(link);
-  if (!parts) return;
-  if (
-    ("token" in parts && parts.token === tokenOrCode) ||
-    ("code" in parts && parts.code === normalizeInvitationCode(tokenOrCode))
-  ) {
-    await saveInvitation("");
-  }
+  if (parts && invitationKey(parts) === captured.key)
+    await saveInvitation("", false).write;
 }

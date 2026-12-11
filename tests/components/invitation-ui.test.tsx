@@ -1,4 +1,5 @@
 import {
+  act,
   render,
   screen,
   fireEvent,
@@ -7,7 +8,9 @@ import {
 import { AccessibilityInfo, Share } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import * as SecureStore from "expo-secure-store";
+import * as Linking from "expo-linking";
 import { router } from "expo-router";
+import RootLayout from "@/app/_layout";
 import { InviteForm } from "@/features/app/membership-form";
 import { AcceptInvitation } from "@/features/app/invitations/accept-form";
 import {
@@ -16,13 +19,27 @@ import {
 } from "@/features/auth/sign-in/paste-invitation";
 import SignUp from "@/features/auth/sign-up/page";
 import { membershipAction } from "@/services/membership-actions";
-import { rememberInvitation } from "@/services/invitation-link";
+import {
+  pendingInvitation,
+  rememberInvitation,
+} from "@/services/invitation-link";
+import { storage } from "@/lib/supabase/storage";
 import { signUp } from "@/services/auth";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 jest.mock("@/services/membership-actions", () => ({
   membershipAction: jest.fn(),
 }));
+
+jest.mock("expo-linking", () => ({
+  getInitialURL: jest.fn(async () => null),
+  addEventListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
+jest.mock("@/ui/app-fonts", () => ({ useAppFonts: () => [false, null] }));
+
+const mockToast = jest.fn();
+jest.mock("@/ui/toast", () => ({ useToast: () => mockToast }));
 
 jest.mock("@/services/auth", () => ({
   ...jest.requireActual("@/services/auth"),
@@ -37,13 +54,27 @@ jest.mock("@/services/session", () => ({
   }),
 }));
 
+const mockRpc = jest.fn();
 jest.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
+    auth: {
+      getUser: async () => ({
+        data: {
+          user: {
+            id: "user-1",
+            email: "user1@example.test",
+            email_confirmed_at: "2026-12-10",
+          },
+        },
+        error: null,
+      }),
+    },
+    rpc: mockRpc,
     from: () => ({
       select: () => ({
         eq: () => ({
           abortSignal: () => ({
-            maybeSingle: async () => ({ data: null }),
+            maybeSingle: async () => ({ data: { display_name: "Jamie" } }),
           }),
         }),
       }),
@@ -59,6 +90,7 @@ const storedValues = new Map<string, string>();
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  jest.mocked(membershipAction).mockReset();
   client.clear();
   storedValues.clear();
   (router as { setParams?: jest.Mock }).setParams = jest.fn();
@@ -78,6 +110,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   client.clear();
+  jest.restoreAllMocks();
 });
 
 test("InviteForm creates shareable code and link with copy and device share fallback", async () => {
@@ -245,6 +278,161 @@ test("PasteInvitation announces ready status after valid save and hides status o
   expect(screen.queryByRole("status")).toBeNull();
   announceSpy.mockRestore();
 });
+
+test.each([
+  [
+    "rejects",
+    "pool:///app/invitations#code=join-8n3v-k5rt-w9hy",
+    "JOIN-8N3V-K5RT-W9HY",
+  ],
+  [
+    "resolves",
+    "pool:///app/invitations#code=join-8n3v-k5rt-w9hy",
+    "JOIN-8N3V-K5RT-W9HY",
+  ],
+  ["resolves", "pool:///app/invitations#code=incomplete", ""],
+])(
+  "a superseded sign-in save that %s keeps its draft and leaves the incoming link alone (%s)",
+  async (outcome, url, expected) => {
+    const original = "JOIN-7K9M-P2WX-Q4TR";
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const incomingWrite = Promise.withResolvers<void>();
+    const announce = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
+      .mockImplementation(() => {});
+    const setItem = storage.setItem;
+    const removeItem = storage.removeItem;
+    jest.spyOn(storage, "setItem").mockImplementation(async (key, value) => {
+      if (value === original) {
+        started.resolve();
+        await finish.promise;
+      }
+      await setItem(key, value);
+      if (value === expected) incomingWrite.resolve();
+    });
+    jest.spyOn(storage, "removeItem").mockImplementation(async (key) => {
+      await removeItem(key);
+      if (!expected) incomingWrite.resolve();
+    });
+
+    await render(
+      <>
+        <RootLayout />
+        <PasteInvitation />
+      </>,
+    );
+    const onNativeUrl = jest.mocked(Linking.addEventListener).mock.calls[0]![1];
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Have an invitation code or link?" }),
+    );
+    await fireEvent.changeText(
+      screen.getByLabelText("Invitation code or link"),
+      original,
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Use invitation" }),
+    );
+    await started.promise;
+    await act(() => onNativeUrl({ url }));
+    await act(async () => {
+      if (outcome === "rejects")
+        finish.reject(new Error("storage unavailable"));
+      else finish.resolve();
+      await incomingWrite.promise;
+    });
+
+    if (outcome === "rejects") {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /couldn’t keep that invitation/,
+      );
+    }
+    expect(await pendingInvitation()).toBe(expected);
+    expect(await storage.getItem("pool-pending-invitation")).toBe(
+      expected || null,
+    );
+    expect(router.setParams).not.toHaveBeenCalled();
+    expect(announce).not.toHaveBeenCalledWith(invitationReadyMessage);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByLabelText("Invitation code or link").props.value).toBe(
+      original,
+    );
+  },
+);
+
+test.each([false, true])(
+  "successful Join retains feedback after a same-code redelivery (%s)",
+  async (redeliver) => {
+    const code = "JOIN-7K9M-P2WX-Q4TR";
+    const familyId = "11111111-1111-4111-8111-111111111111";
+    const accepted = Promise.withResolvers<{
+      data: { status: string; family_id: string }[];
+      error: null;
+    }>();
+    const accepting = Promise.withResolvers<void>();
+    mockRpc
+      .mockResolvedValueOnce({
+        data: [
+          {
+            status: "found",
+            kind: "guardian",
+            scope_name: "Oak Family",
+            inviter_name: "Alex Rivera",
+            expires_at: "2026-12-20T00:00:00.000Z",
+          },
+        ],
+        error: null,
+      })
+      .mockImplementationOnce(() => {
+        accepting.resolve();
+        return accepted.promise;
+      });
+    jest
+      .mocked(membershipAction)
+      .mockImplementation(
+        jest.requireActual<typeof import("@/services/membership-actions")>(
+          "@/services/membership-actions",
+        ).membershipAction,
+      );
+    await rememberInvitation(code);
+    const setItem = jest.spyOn(storage, "setItem");
+    await render(
+      <QueryClientProvider client={client}>
+        <AcceptInvitation family={null} membershipReady />
+      </QueryClientProvider>,
+    );
+
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Join Oak Family" }),
+    );
+    await accepting.promise;
+    expect(setItem).not.toHaveBeenCalled();
+    if (redeliver) {
+      await act(async () => {
+        await rememberInvitation(
+          "pool:///app/invitations#code=join-7k9m-p2wx-q4tr",
+        );
+      });
+    }
+    expect(screen.queryByLabelText("Invitation code or link")).toBeNull();
+    await act(async () => {
+      accepted.resolve({
+        data: [{ status: "accepted", family_id: familyId }],
+        error: null,
+      });
+    });
+
+    expect(mockRpc.mock.calls.map(([rpc]) => rpc)).toEqual([
+      "invitation_preview_code",
+      "accept_invitation_code",
+    ]);
+    expect(setItem).toHaveBeenCalledTimes(redeliver ? 1 : 0);
+    expect(screen.getByText("Join family: Oak Family")).toBeTruthy();
+    expect(mockToast).toHaveBeenCalledWith("You joined Oak Family");
+    expect(router.replace).toHaveBeenCalledWith(`/app/families/${familyId}`);
+    expect(await pendingInvitation()).toBe(redeliver ? code : "");
+  },
+);
 
 test("SignUp explains verification and returning to the invite when a saved invitation is present", async () => {
   jest
