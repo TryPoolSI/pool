@@ -12,13 +12,12 @@ export type DriverOption =
   Database["public"]["Functions"]["driver_options"]["Returns"][number];
 const plain = { marginVertical: 0 } as const;
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
-const optionValue = (option: DriverOption) =>
-  [
-    option.driver_id,
-    option.driver_family_id,
-    option.vehicle_id,
-    option.vehicle_version,
-  ].join("|");
+const optionKey = (option: DriverOption) =>
+  [option.driver_id, option.driver_family_id, option.vehicle_id].join("|");
+type DriverSelection =
+  | { status: "uninitialized" }
+  | { status: "selected"; key: string }
+  | { status: "lost" };
 
 // "Ask Alex to drive": one choice of person and car, one button. The same form
 // asks for a first driver and asks someone to take over from the current one.
@@ -48,52 +47,84 @@ function AskDriverFields({
   onSent,
 }: Parameters<typeof AskDriverForm>[0] & { onSent: () => void }) {
   const [requestId] = useState(newRequestId);
-  const [selection, setSelection] = useState("");
-  if (!options.length)
-    return (
-      <UI.Paragraph style={plain}>
-        Nobody else in this circle has a car with a seat for every rider yet.
-      </UI.Paragraph>
-    );
+  const [selection, setSelection] = useState<DriverSelection>({
+    status: "uninitialized",
+  });
+  const [hasShownPicker, setHasShownPicker] = useState(false);
   const chosen =
-    options.find((option) => optionValue(option) === selection) ?? options[0];
+    selection.status === "uninitialized"
+      ? options[0]
+      : selection.status === "selected"
+        ? options.find((option) => optionKey(option) === selection.key)
+        : undefined;
+  // Adopt the first available default once. Losing it requires a new choice,
+  // even if the same car becomes available again.
+  if (selection.status === "uninitialized" && chosen)
+    setSelection({ status: "selected", key: optionKey(chosen) });
+  if (selection.status === "selected" && !chosen)
+    setSelection({ status: "lost" });
+
+  const showPicker =
+    options.length > 0 && (options.length > 1 || !chosen || hasShownPicker);
+  if (showPicker && !hasShownPicker) setHasShownPicker(true);
+  const name = chosen ? firstName(chosen.display_name) : "";
   return (
     <DriverForm
       command={command}
       fields={{
         ...fields,
         proposal_id: requestId,
-        driver_vehicle: optionValue(chosen),
+        ...(chosen && {
+          driver_vehicle: `${optionKey(chosen)}|${chosen.vehicle_version}`,
+        }),
       }}
-      label={`Ask ${firstName(chosen.display_name)} to drive`}
+      label={chosen ? `Ask ${name} to drive` : "Ask to drive"}
+      submitState={chosen ? undefined : showPicker ? "disabled" : "hidden"}
       after="close"
       onResult={(result) => {
         if (!result.error) onSent();
       }}
     >
-      {options.length > 1 ? (
+      {showPicker ? (
         <UI.Label>
           Driver and car
           <UI.Select
             name="driver_choice"
-            value={optionValue(chosen)}
-            onChange={(event) => setSelection(event.target.value)}
+            value={chosen ? optionKey(chosen) : ""}
+            onChange={({ target }) => {
+              if (target.value)
+                setSelection({ status: "selected", key: target.value });
+            }}
           >
+            {!chosen && (
+              <UI.Option value="" disabled>
+                Choose a driver and car
+              </UI.Option>
+            )}
             {options.map((option) => (
-              <UI.Option key={optionValue(option)} value={optionValue(option)}>
+              <UI.Option key={optionKey(option)} value={optionKey(option)}>
                 {`${option.display_name} · ${option.vehicle_label} · ${option.passenger_seats} seats`}
               </UI.Option>
             ))}
           </UI.Select>
         </UI.Label>
-      ) : (
+      ) : chosen ? (
         <UI.Paragraph style={plain}>
           {`${chosen.display_name} would drive the ${chosen.vehicle_label}.`}
         </UI.Paragraph>
+      ) : (
+        <UI.Paragraph style={plain}>
+          Nobody else in this circle has a car with a seat for every rider yet.
+        </UI.Paragraph>
       )}
-      <UI.Paragraph style={[plain, styles.small]}>
-        {outcome(firstName(chosen.display_name))}
-      </UI.Paragraph>
+      {chosen ? (
+        <UI.Paragraph style={[plain, styles.small]}>{outcome(name)}</UI.Paragraph>
+      ) : showPicker ? (
+        <UI.Paragraph aria-live="polite" style={[plain, styles.small]}>
+          That driver and car are no longer available. Choose a driver and car
+          to continue.
+        </UI.Paragraph>
+      ) : null}
     </DriverForm>
   );
 }

@@ -1,4 +1,8 @@
-import { upcomingRideFields } from "../../scripts/auth-test-dates.mjs";
+import {
+  hoursFrom,
+  upcomingRideFields,
+  upcomingRideStart,
+} from "../../scripts/auth-test-dates.mjs";
 import { authenticatedRpc, replayDenied } from "./rpc.mjs";
 import {
   visit,
@@ -131,6 +135,126 @@ async function addRider(page, name, seat) {
 }
 const carFull =
   "The driver’s car doesn’t have a seat for everyone. Ask the driver to switch cars, or ask someone with a bigger car to take over.";
+
+test("an open driver picker keeps the selected car when its owner renames it", async ({
+  browser,
+}) => {
+  const requester = await account(inUtc(browser), "picker-requester");
+  const alex = await account(inUtc(browser), "picker-alex");
+  const blake = await account(inUtc(browser), "picker-blake");
+  try {
+    const familyId = (url) => new URL(url).pathname.split("/").at(-1);
+    const requesterFamily = familyId(
+      await family(requester.page, "Picker family", "Ride guardian"),
+    );
+    const circle = await rpc(requester.page, "create_circle", {
+      p_family_id: requesterFamily,
+      p_name: "Driver picker circle",
+    });
+    for (const [driver, name] of [[alex, "Alex"], [blake, "Blake"]]) {
+      const driverFamily = familyId(
+        await family(driver.page, `${name} family`, name),
+      );
+      const [invite] = await rpc(requester.page, "create_invitation", {
+        p_kind: "circle",
+        p_scope_id: circle,
+        p_email: driver.email,
+      });
+      await rpc(driver.page, "accept_invitation", {
+        p_kind: "circle",
+        p_token: invite.token,
+        p_family_id: driverFamily,
+        p_display_name: name,
+      });
+      await rpc(driver.page, "save_vehicle", {
+        p_id: crypto.randomUUID(),
+        p_label: `${name} car`,
+        p_passenger_seats: 3,
+        p_version: 0,
+        p_retire: false,
+      });
+    }
+    const child = await rpc(requester.page, "save_own_child", {
+      p_id: crypto.randomUUID(),
+      p_family_id: requesterFamily,
+      p_display_name: "Picker rider",
+      p_seat_requirement: "standard",
+      p_revision: 0,
+    });
+    const start = upcomingRideStart();
+    const ride = await rpc(requester.page, "create_ride", {
+      p_id: crypto.randomUUID(),
+      p_family_id: requesterFamily,
+      p_circle_id: circle,
+      p_pickup_summary: "Picker pickup",
+      p_destination_summary: "Picker drop-off",
+      p_pickup: "Private pickup",
+      p_destination: "Private drop-off",
+      p_direction: "outbound",
+      p_timezone: zone,
+      p_starts_at: hoursFrom(start, 0),
+      p_ends_at: hoursFrom(start, 1),
+      p_child_ids: [child],
+      p_invited_family_ids: [],
+    });
+    const page = requester.page;
+    await visit(page, `/app/rides/${ride}`);
+    const sheet = await openAction(page, "Ask someone else");
+    const choice = sheet.getByRole("combobox", { name: "Driver and car" });
+    await expect(choice.locator("option")).toHaveText([
+      "Alex · Alex car · 3 seats",
+      "Blake · Blake car · 3 seats",
+    ]);
+    const [, chosen] = await rpc(page, "driver_options", { p_ride_id: ride });
+    await choice.selectOption({ label: "Blake · Blake car · 3 seats" });
+    await choice.focus();
+    await expect(button(sheet, "Ask Blake to drive")).toBeEnabled();
+
+    await visit(blake.page, "/app/vehicles");
+    const car = blake.page.getByRole("group", { name: "Blake car", exact: true });
+    const edit = await openAction(blake.page, "Edit Blake car", button(car, "Edit"));
+    await edit.getByLabel("Car name", { exact: true }).fill("Renamed Blake car");
+    await button(edit, "Save changes").click();
+    await expectToast(blake.page, "Renamed Blake car saved");
+
+    // Wait for the visible ride's live refresh with the dialog still open.
+    await expect(choice.locator("option")).toHaveText(
+      ["Alex · Alex car · 3 seats", "Blake · Renamed Blake car · 3 seats"],
+      { timeout: 30_000 },
+    );
+    await expect(choice).toBeFocused();
+    await expect.soft(choice.locator("option:checked")).toHaveText(
+      "Blake · Renamed Blake car · 3 seats",
+      { timeout: 1_000 },
+    );
+    const sent = page.waitForResponse((response) =>
+      response.url().endsWith("/rest/v1/rpc/propose_driver"),
+    );
+    await sheet.getByRole("button", { name: /^Ask .+ to drive$/ }).click();
+    const response = await sent;
+    expect(response.ok()).toBe(true);
+    expect(response.request().postDataJSON()).toMatchObject({
+      p_driver_id: chosen.driver_id,
+      p_driver_family_id: chosen.driver_family_id,
+      p_vehicle_id: chosen.vehicle_id,
+      p_vehicle_version: chosen.vehicle_version + 1,
+    });
+    await expectToast(page, "Request sent");
+    await expect(sheet).toHaveCount(0);
+    const [status] = await rpc(page, "driver_status", { p_ride_id: ride });
+    expect(status).toMatchObject({
+      driver_id: chosen.driver_id,
+      driver_name: "Blake",
+      vehicle_label: "Renamed Blake car",
+      vehicle_version: chosen.vehicle_version + 1,
+      proposal_status: "pending",
+    });
+  } finally {
+    await Promise.all([requester.context, alex.context, blake.context].map(
+      (context) => context.close(),
+    ));
+  }
+});
 
 test("M1: an asked driver's yes sets the ride with no approvals, unanswered families don't block, and riders change with a driver set", async ({
   browser,
