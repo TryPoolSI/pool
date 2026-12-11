@@ -57,22 +57,25 @@ after(() => mock.restoreAll());
 const family = crypto.randomUUID(),
   child = crypto.randomUUID(),
   ride = crypto.randomUUID();
-const fields = {
+const rideFields = {
   command: "createRide",
   family_id: family,
   circle_id: crypto.randomUUID(),
   ride_id: ride,
   pickup_summary: "Area A",
   destination_summary: "Area B",
+  timezone: "America/Denver",
+  direction: "outbound",
+  child_ids: [child],
+};
+const fields = {
+  ...rideFields,
   pickup: "101 Private",
   destination: "202 Private",
-  timezone: "America/Denver",
   starts_local: "2027-11-07T01:30",
   ends_local: "2027-11-07T02:30",
   start_occurrence: "earlier",
   end_occurrence: "reject",
-  direction: "outbound",
-  child_ids: [child],
 };
 function form(values) {
   const data = new Fields();
@@ -131,6 +134,46 @@ test("closed daylight-saving controls default to rejecting repeated hours", asyn
   const [, args] = rpc.mock.calls[0].arguments;
   assert.equal(args.p_starts_at, "2027-11-07T06:30:00.000Z");
 });
+test("planner wall times require an explicit occurrence for each repeated endpoint", async () => {
+  const draft = {
+    ...rideFields,
+    date: "2027-11-07",
+    starts_time: "01:45",
+    ends_time: "01:15",
+  };
+  for (const unset of [undefined, "", "  "]) {
+    for (const occurrences of [
+      { start_occurrence: unset, end_occurrence: "later" },
+      { start_occurrence: "earlier", end_occurrence: unset },
+      { starts_time: "00:30", end_occurrence: unset },
+    ]) {
+      const result = await rideAction({}, { ...draft, ...occurrences });
+      assert.match(result.error, /occurs twice/);
+    }
+  }
+  for (const [start, end] of [["earlier", "earlier"], ["later", "later"], ["later", "earlier"]]) {
+    const result = await rideAction({}, { ...draft, start_occurrence: start, end_occurrence: end });
+    assert.equal(result.error, "Drop-off has to be after pickup.");
+  }
+  assert.equal(rpc.mock.callCount(), 0);
+
+  for (const [changes, startsAt, endsAt] of [
+    [{ start_occurrence: "earlier", end_occurrence: "later" }, "2027-11-07T07:45:00.000Z", "2027-11-07T08:15:00.000Z"],
+    [{ starts_time: "00:30", end_occurrence: "later" }, "2027-11-07T06:30:00.000Z", "2027-11-07T08:15:00.000Z"],
+    [{ date: "2027-11-08", starts_time: "10:00", ends_time: "10:30" }, "2027-11-08T17:00:00.000Z", "2027-11-08T17:30:00.000Z"],
+  ]) {
+    rpc.mock.resetCalls();
+    const result = await rideAction({}, { ...draft, ...changes });
+    assert.equal(result.path, `/app/rides/${ride}`);
+    const creates = rpc.mock.calls.filter((call) => call.arguments[0] === "create_ride");
+    assert.equal(creates.length, 1);
+    const [, args] = creates[0].arguments;
+    assert.equal(args.p_starts_at, startsAt);
+    assert.equal(args.p_ends_at, endsAt);
+    assert.equal(args.p_pickup, rideFields.pickup_summary);
+    assert.equal(args.p_destination, rideFields.destination_summary);
+  }
+});
 test("a confirmed child save updates the scoped roster without replacing a newer revision", async () => {
   const roster = familyChildrenKey("actor", family);
   const otherRoster = familyChildrenKey("another adult", family);
@@ -168,6 +211,8 @@ test("malformed input, duplicate children, gaps and ambiguous or backwards times
     { child_ids: [] },
     { starts_local: "2027-03-14T02:30" },
     { start_occurrence: "reject" },
+    { start_occurrence: "unknown" },
+    { end_occurrence: "unknown" },
     { ends_local: "2027-11-06T20:30" },
   ])
     assert.ok((await rideAction({}, form({ ...fields, ...changes }))).error);

@@ -76,6 +76,8 @@ const monthCell = (page, date) => {
 const field = (page, label) => page.getByLabel(label, { exact: true });
 const button = (scope, name) =>
   scope.getByRole("button", { name, exact: true });
+const occurrenceGroup = (page, name) =>
+  page.getByRole("radiogroup", { name, exact: true });
 // The ride's state badge sits beside its title.
 const badge = (page, label) =>
   page
@@ -152,10 +154,7 @@ async function plan(page, direction) {
   await expect(field(page, "Coordinator browser family")).toBeChecked();
   await field(page, "Coordinator browser family").uncheck();
   if (direction === "outbound") {
-    const repeated = page.getByRole("radiogroup", {
-      name: "The clocks go back that night. Which one?",
-      exact: true,
-    });
+    const repeated = occurrenceGroup(page, "Pickup hour");
     await expect(repeated).toHaveCount(0);
     await button(page, "Create ride").click();
     await expect(page.locator('[role="alert"]')).toContainText("occurs twice");
@@ -194,6 +193,107 @@ async function deniedReplay(page, otherContext, click, expected) {
 async function replay(captured, otherContext, expected) {
   await replayRpc(captured, otherContext, expected);
 }
+
+test("planning a fall-back ride requires explicit choices for its repeated hours", async ({ browser }) => {
+  const { context, page } = await account(inDenver(browser), "ride-repeated-hours");
+  const pickupHour = occurrenceGroup(page, "Pickup hour");
+  const dropoffHour = occurrenceGroup(page, "Drop-off hour");
+  const create = button(page, "Create ride");
+  const alert = page.locator('[role="alert"]');
+  let createCalls = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/rpc/create_ride"))
+      createCalls++;
+  });
+
+  async function fillPlanner(date, pickup, dropoff) {
+    await page.goto(`/app/rides/new?date=${date}`);
+    await expect(page.getByText("Loading…", { exact: true })).toHaveCount(0);
+    await expect(field(page, "Date")).toHaveValue(date);
+    await expect(field(page, "From")).toBeEditable();
+    await expect(button(page, "Add exact addresses")).toHaveAttribute("aria-expanded", "false");
+    await field(page, "From").fill("Community center");
+    await field(page, "To").fill("Maple Street");
+    await field(page, "Pickup").fill(pickup);
+    await field(page, "Drop-off").fill(dropoff);
+    await expect(field(page, "Fall-back rider")).toBeChecked();
+    await expect(pickupHour).toHaveCount(0);
+    await expect(dropoffHour).toHaveCount(0);
+  }
+
+  async function expectSaved(startsAt, endsAt) {
+    const url = await created(page);
+    const response = await authenticatedRpc(page, "ride_offer", {
+      p_id: new URL(url).pathname.split("/").at(-1),
+    });
+    expect(response.ok()).toBe(true);
+    const [ride] = await response.json();
+    expect(ride.timezone).toBe(zone);
+    expect(new Date(ride.starts_at).toISOString()).toBe(startsAt);
+    expect(new Date(ride.ends_at).toISOString()).toBe(endsAt);
+  }
+
+  const expectEmpty = async (group) => {
+    await expect(group.getByRole("radio")).toHaveCount(2);
+    await expect(group.getByRole("radio", { checked: true })).toHaveCount(0);
+  };
+
+  try {
+    await family(page, "Fall-back planner family", "Planner");
+    await addChild(page, "Fall-back rider");
+    await createCircle(page, "Fall-back planning circle");
+
+    await fillPlanner(rideDate, "01:15", "02:00");
+    await create.click();
+    await expect(alert).toContainText("occurs twice");
+    await expectEmpty(pickupHour);
+    await expect(dropoffHour).toHaveCount(0);
+    expect(createCalls).toBe(0);
+
+    const [verified] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.request().method() === "GET" &&
+        new URL(response.url()).pathname === "/auth/v1/user"),
+      create.click(),
+    ]);
+    expect(verified.ok()).toBe(true);
+    await expect(create).toBeEnabled();
+    await expect(page).toHaveURL(`/app/rides/new?date=${rideDate}`);
+    await expect(alert).toContainText("occurs twice");
+    expect(createCalls).toBe(0);
+    await pickupHour.getByRole("radio", { name: "Later hour" }).click();
+    await create.click();
+    await expectSaved(`${rideDate}T08:15:00.000Z`, `${rideDate}T09:00:00.000Z`);
+    expect(createCalls).toBe(1);
+
+    await fillPlanner(rideDate, "01:45", "01:15");
+    await create.click();
+    await expect(alert).toContainText("occurs twice");
+    await expectEmpty(pickupHour);
+    await expectEmpty(dropoffHour);
+    expect(createCalls).toBe(1);
+    await pickupHour.getByRole("radio", { name: "Later hour" }).click();
+    await dropoffHour.getByRole("radio", { name: "Earlier hour" }).click();
+    await create.click();
+    await expect(alert).toHaveText("Drop-off has to be after pickup.");
+    await expect(pickupHour.getByRole("radio", { name: "Later hour" })).toBeChecked();
+    await expect(dropoffHour.getByRole("radio", { name: "Earlier hour" })).toBeChecked();
+    expect(createCalls).toBe(1);
+    await pickupHour.getByRole("radio", { name: "Earlier hour" }).click();
+    await dropoffHour.getByRole("radio", { name: "Later hour" }).click();
+    await create.click();
+    await expectSaved(`${rideDate}T07:45:00.000Z`, `${rideDate}T08:15:00.000Z`);
+    expect(createCalls).toBe(2);
+
+    const ordinaryDate = shift(rideDate, 1);
+    await fillPlanner(ordinaryDate, "10:00", "10:30");
+    await create.click();
+    await expectSaved(`${ordinaryDate}T17:00:00.000Z`, `${ordinaryDate}T17:30:00.000Z`);
+    expect(createCalls).toBe(3);
+  } finally {
+    await context.close();
+  }
+});
 
 test("R4 real multi-session planning, private offers, endpoint denials, enrollment races, schedule and cancellation", async ({
   browser,
