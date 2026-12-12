@@ -334,7 +334,13 @@ export async function nativeJourneys({ device, run, directory }) {
         },
       },
       press(belowHeader),
-      { assertVisible: { ...quiet, checked: true } },
+      {
+        assertVisible: {
+          text: "^radio button, checked$",
+          below: { text: "^Family and circle invitations, On$" },
+          above: { text: "^Family and circle invitations, Off$" },
+        },
+      },
       {
         scrollUntilVisible: {
           element: { text: "^Save$" },
