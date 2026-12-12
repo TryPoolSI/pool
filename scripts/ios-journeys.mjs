@@ -162,12 +162,28 @@ export async function nativeJourneys({ device, run, directory }) {
   ];
   // A ride's rare actions sit behind "More" (src/features/app/disclosure.tsx).
   // It stays open while the ride is on screen, so it is tapped only when closed.
+  const more = { id: "disclosure-toggle", text: "^More$" };
   const expandMore = {
     runFlow: {
       when: { notVisible: { text: "Use a different car" } },
-      commands: reach(tap("More")),
+      commands: [
+        {
+          scrollUntilVisible: {
+            element: more,
+            direction: "DOWN",
+            centerElement: true,
+          },
+        },
+        { tapOn: more },
+      ],
     },
   };
+  const revealDriverCar = (name) => ({
+    scrollUntilVisible: {
+      element: { text: `^${escape(name)}$` },
+      direction: "UP",
+    },
+  });
   const signInWith = (email, password) => [
     ...input("Email address", email),
     ...input("Password", password),
@@ -361,8 +377,16 @@ export async function nativeJourneys({ device, run, directory }) {
     press("Go back"),
     see("Welcome to Pool"),
     { assertVisible: "Join with an invitation code or link" },
-    ...input("Your name", "Native guardian"),
-    ...input("Family name", "Native family"),
+    {
+      retry: {
+        maxRetries: 1,
+        // Re-enter both drafts if Maestro misses focus after navigation or blur.
+        commands: [
+          ...input("Your name", "Native guardian"),
+          ...input("Family name", "Native family"),
+        ],
+      },
+    },
     { assertVisible: { id: "field-name", text: "Native family" } },
     tap("Create family"),
     // A created family opens by itself; there is no "Open saved membership".
@@ -526,6 +550,7 @@ export async function nativeJourneys({ device, run, directory }) {
       open(`/app/circles/${circle}`),
       see("Native circle"),
       press("Invite a family"),
+      press({ text: "^Email$" }),
       ...input("Their email", web.email, true),
       press("Create invitation"),
       see(
@@ -600,14 +625,13 @@ export async function nativeJourneys({ device, run, directory }) {
       { assertVisible: "No driver yet" },
       { assertVisible: "Ask someone else" },
     ]);
-    const ride = (
-      await observer
-        .from("rides")
-        .select("id")
-        .eq("family_id", ownFamily)
-        .single()
-    ).data.id;
-    const ridePath = `/app/rides/${ride}`;
+    const { data: ride, error: rideError } = await observer
+      .from("rides")
+      .select("id")
+      .eq("creator_family_id", ownFamily)
+      .single();
+    assert.ifError(rideError);
+    const ridePath = `/app/rides/${ride.id}`;
     await visit(web.page, ridePath);
     // A family's only child starts chosen.
     await expect(
@@ -655,6 +679,7 @@ export async function nativeJourneys({ device, run, directory }) {
       // The car just added is the one offered.
       press("Use the Native alternate"),
       toast("Car changed"),
+      revealDriverCar("Native alternate"),
       see("Native alternate"),
       { assertVisible: "You’re driving" },
       { assertNotVisible: "You asked to switch.*" },
@@ -676,6 +701,7 @@ export async function nativeJourneys({ device, run, directory }) {
       tap("Use a different car"),
       press("Use the Native van"),
       toast("Car changed"),
+      revealDriverCar("Native van"),
       see("Native van"),
       { assertNotVisible: "You asked to switch.*" },
       { assertVisible: "You’re driving" },
@@ -764,10 +790,24 @@ export async function nativeJourneys({ device, run, directory }) {
       },
       tap("Join ride"),
       toast("You’re in"),
+      {
+        scrollUntilVisible: {
+          element: { text: "^Covered$" },
+          direction: "UP",
+          centerElement: true,
+        },
+      },
       see("Web guardian is driving"),
       { assertVisible: "Covered" },
       // Joining named this guardian to meet their child
       // (src/services/meet-riders.ts, src/features/app/handoff-panel.tsx).
+      {
+        scrollUntilVisible: {
+          element: { text: "^Who meets Native child\\?$" },
+          direction: "DOWN",
+          centerElement: true,
+        },
+      },
       see("Who meets Native child\\?"),
       { assertVisible: "You" },
       open("/app/notifications"),
@@ -805,14 +845,19 @@ export async function nativeJourneys({ device, run, directory }) {
     await web.page
       .getByText("Every child was handed off.", { exact: true })
       .waitFor();
+    const completedTrip = {
+      scrollUntilVisible: {
+        element: { text: "^Every child was handed off\\.$" },
+        direction: "DOWN",
+      },
+    };
     flow([
       "stopApp",
       "launchApp",
       open(soonPath),
-      // Was "Ride completed — every child’s handoff is confirmed."
-      see("Every child was handed off."),
-      { assertVisible: "Completed" },
+      see("Completed"),
       { assertVisible: "Web guardian drove" },
+      completedTrip,
       { takeScreenshot: "pool-ios-completed" },
     ]);
     const invitee = await account(configuredBrowser, "native-invitee");
@@ -827,16 +872,16 @@ export async function nativeJourneys({ device, run, directory }) {
         see("You’re signed out."),
         open(soonPath),
         ...signInWith(email, password),
-        see("Every child was handed off."),
+        completedTrip,
         press("Account"),
         press("Sign out"),
         see("You’re signed out."),
-        tap("Have an invitation link?"),
+        tap("Have an invitation code or link?"),
         { tapOn: { id: "field-invitation_link" } },
         { setClipboard: guardianLink },
         "pasteText",
         { pressKey: "enter" },
-        tap("Use invitation link"),
+        tap("Use invitation"),
         ...signInWith(invitee.email, browserPassword),
         // The remembered link is checked as soon as the adult is signed in.
         see("Join family: Web family"),
