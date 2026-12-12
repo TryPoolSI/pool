@@ -42,6 +42,10 @@ export function rideSummary({
   completed = false,
   awaitingReceipts = 0,
   myReceipts = 0,
+  pickupBlocked = false,
+  pickupOpening = false,
+  needsReplan = false,
+  ended = false,
 }: {
   // This family's reply to the ride: "invited", "joined" or "declined".
   familyStatus?: string;
@@ -49,10 +53,14 @@ export function rideSummary({
   status?: Partial<StatusFacts> | null;
   started?: boolean;
   completed?: boolean;
-  // Children dropped off and waiting for a guardian to confirm.
+  // Children awaiting receipt after the driver reports arrival.
   awaitingReceipts?: number;
   // How many of those this person is the one to confirm.
   myReceipts?: number;
+  pickupBlocked?: boolean;
+  pickupOpening?: boolean;
+  needsReplan?: boolean;
+  ended?: boolean;
 }): RideSummary {
   const driver = firstName(
     status?.current_driver_name || status?.driver_name || "",
@@ -62,12 +70,19 @@ export function rideSummary({
     status?.is_current_driver || status?.is_completed_driver,
   );
   if (cancelled)
-    return { label: "Cancelled", tone: "neutral", detail: "This ride was cancelled", mine: false };
+    return {
+      label: "Cancelled",
+      tone: "neutral",
+      detail: "This ride was cancelled",
+      mine: false,
+    };
   if (completed)
     return {
       label: "Completed",
       tone: "neutral",
-      detail: driver ? `${iDrive ? "You" : driver} drove` : "Every child was handed off",
+      detail: driver
+        ? `${iDrive ? "You" : driver} drove`
+        : "Every child was handed off",
       mine: false,
     };
   if (myReceipts > 0)
@@ -81,19 +96,36 @@ export function rideSummary({
     return {
       label: "Dropping off",
       tone: "waiting",
-      detail: `${awaitingReceipts} ${awaitingReceipts === 1 ? "child is" : "children are"} waiting for a guardian`,
+      detail: `${awaitingReceipts} ${awaitingReceipts === 1 ? "child is" : "children are"} waiting to be met`,
       mine: false,
     };
   if (started)
     return {
       label: "On the way",
       tone: "set",
-      detail: iDrive ? "You’re driving" : driver ? `${driver} is driving` : "The trip has started",
+      detail: iDrive
+        ? "You’re driving"
+        : driver
+          ? `${driver} is driving`
+          : "The trip has started",
       mine: iDrive,
     };
   if (familyStatus === "declined" || familyStatus === "withdrawn")
-    return { label: "Not riding", tone: "neutral", detail: "Your family isn’t on this ride", mine: false };
-  const swap = status?.proposal_status === "pending" && status.mode !== "initial";
+    return {
+      label: "Not riding",
+      tone: "neutral",
+      detail: "Your family isn’t on this ride",
+      mine: false,
+    };
+  if (ended)
+    return {
+      label: "Past ride",
+      tone: "neutral",
+      detail: "The scheduled drop-off time passed",
+      mine: false,
+    };
+  const swap =
+    status?.proposal_status === "pending" && status.mode !== "initial";
   const covered = status?.coverage === "confirmed";
   if (familyStatus && familyStatus !== "joined")
     return {
@@ -118,6 +150,24 @@ export function rideSummary({
         ? `Can you take over from ${driver}?`
         : "You were asked to drive",
       mine: true,
+    };
+  if (needsReplan)
+    return {
+      label: "Choose meeting plan",
+      tone: "act",
+      detail: covered
+        ? "Choose who meets your child before pickup"
+        : "Choose who meets your child · Driver needed",
+      mine: true,
+    };
+  if (pickupBlocked && covered)
+    return {
+      label: "Pickup waiting",
+      tone: "waiting",
+      detail: pickupOpening
+        ? "Pickup opens one hour before the scheduled start"
+        : "Pickup is blocked until the meeting plans are ready",
+      mine: false,
     };
   if (covered)
     return {

@@ -52,6 +52,8 @@ export function ActionDialog({
   trigger,
   compact = false,
   resetOnOpen = false,
+  controlledOpen,
+  onClose,
 }: {
   title: string;
   children: ReactNode;
@@ -66,10 +68,13 @@ export function ActionDialog({
   // A text-only trigger for actions inside a list row ("Edit", "Remove").
   compact?: boolean;
   resetOnOpen?: boolean;
+  controlledOpen?: boolean;
+  onClose?: () => void;
 }) {
   const pathname = usePathname(),
     previousPath = useRef(pathname);
-  const [open, setOpen] = useState(initialOpen);
+  const [localOpen, setOpen] = useState(initialOpen);
+  const open = controlledOpen ?? localOpen;
   const [contentVersion, setContentVersion] = useState(0);
   const [startedInline] = useState(inline);
   const { width } = useWindowDimensions();
@@ -92,57 +97,60 @@ export function ActionDialog({
   function close() {
     setOpen(false);
     restore();
+    onClose?.();
   }
   if (inline || startedInline) return <View>{children}</View>;
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={triggerLabel ?? title}
-        aria-expanded={open}
-        accessibilityState={{ expanded: open }}
-        onPress={() => {
-          setRestore(() => captureFocus());
-          if (resetOnOpen) setContentVersion((version) => version + 1);
-          setOpen(true);
-        }}
-        style={({ pressed }) => [
-          trigger
-            ? { alignSelf: "flex-start" }
-            : compact
-              ? [
-                  styles.button,
-                  styles.quiet,
-                  {
-                    minHeight: compactHeight,
-                    paddingHorizontal: spacing.md,
-                    paddingVertical: spacing.sm,
-                  },
-                ]
-              : [
-                  styles.button,
-                  tone === "primary" ? styles.primary : undefined,
-                  tone === "danger" ? styles.danger : undefined,
-                  tone === "quiet" ? styles.quiet : undefined,
-                ],
-          pressed ? styles.pressed : undefined,
-          triggerStyle,
-        ]}
-      >
-        {trigger ?? (
-          <Text
-            style={[
-              styles.text,
-              styles.buttonText,
-              tone === "primary" ? styles.primaryText : undefined,
-              tone === "quiet" || compact ? styles.quietText : undefined,
-              tone === "danger" ? styles.dangerText : undefined,
-            ]}
-          >
-            {triggerLabel ?? title}
-          </Text>
-        )}
-      </Pressable>
+      {controlledOpen === undefined && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={triggerLabel ?? title}
+          aria-expanded={open}
+          accessibilityState={{ expanded: open }}
+          onPress={() => {
+            setRestore(() => captureFocus());
+            if (resetOnOpen) setContentVersion((version) => version + 1);
+            setOpen(true);
+          }}
+          style={({ pressed }) => [
+            trigger
+              ? { alignSelf: "flex-start" }
+              : compact
+                ? [
+                    styles.button,
+                    styles.quiet,
+                    {
+                      minHeight: compactHeight,
+                      paddingHorizontal: spacing.md,
+                      paddingVertical: spacing.sm,
+                    },
+                  ]
+                : [
+                    styles.button,
+                    tone === "primary" ? styles.primary : undefined,
+                    tone === "danger" ? styles.danger : undefined,
+                    tone === "quiet" ? styles.quiet : undefined,
+                  ],
+            pressed ? styles.pressed : undefined,
+            triggerStyle,
+          ]}
+        >
+          {trigger ?? (
+            <Text
+              style={[
+                styles.text,
+                styles.buttonText,
+                tone === "primary" ? styles.primaryText : undefined,
+                tone === "quiet" || compact ? styles.quietText : undefined,
+                tone === "danger" ? styles.dangerText : undefined,
+              ]}
+            >
+              {triggerLabel ?? title}
+            </Text>
+          )}
+        </Pressable>
+      )}
       <Modal
         visible={open}
         transparent
@@ -169,7 +177,13 @@ export function ActionDialog({
             focusable={false}
             tabIndex={-1}
             onPress={close}
-            style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+            style={{
+              position: "absolute",
+              top: 0,
+              right: 0,
+              bottom: 0,
+              left: 0,
+            }}
           />
           <View
             nativeID={id}

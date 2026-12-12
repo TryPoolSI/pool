@@ -1,10 +1,12 @@
 import { TypographyScale } from "./elements";
+import { ContentAnchors } from "./content-anchor";
 import { SkipLink } from "./web-accessibility";
 import {
   useEffect,
   useRef,
   useState,
   type ComponentProps,
+  type ComponentRef,
   type ReactNode,
 } from "react";
 import {
@@ -260,6 +262,7 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
   const family = membership.data;
   const [refreshing, setRefreshing] = useState(false);
   const content = useRef<ScrollViewInstance>(null);
+  const [contentAnchors] = useState(() => ({ scroll: content, rows: new Map<string, ComponentRef<typeof View>>() }));
   useLiveData();
   const badge = notificationBadge(useNotificationSummary());
   useEffect(() => {
@@ -294,7 +297,12 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
     pathname === ACCOUNT_PATH ||
     pathname === notificationPath ||
     pathname === notificationSettingsPath ||
-    /^\/app\/(families|circles|rides)\//.test(pathname);
+    /^\/app\/(families|circles|rides|handoffs)\//.test(pathname);
+  const backPath = pathname.startsWith("/app/handoffs/")
+    ? "/app/attention"
+    : pathname === notificationSettingsPath
+      ? notificationPath
+      : homePath;
   const tabBottom = Math.max(insets.bottom, spacing.md);
   // From the Schedule, the plan button carries the day being looked at.
   const { date } = useGlobalSearchParams<{ date?: string }>();
@@ -459,7 +467,7 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
                   flex: 1,
                 }}
               >
-                {children}
+                <ContentAnchors.Provider value={contentAnchors}>{children}</ContentAnchors.Provider>
               </View>
             </ScrollView>
           </KeyboardAvoidingView>
@@ -492,7 +500,7 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
                     onPress={() =>
                       router.canGoBack()
                         ? router.back()
-                        : router.replace(pathname === notificationSettingsPath ? notificationPath : homePath)
+                        : router.replace(backPath)
                     }
                     style={({ pressed }) => [
                       styles.button,

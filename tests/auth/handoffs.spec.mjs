@@ -397,7 +397,7 @@ test("R6: independent driver and guardians persist arrival and confirm each chil
         .getByRole("region", { name: "You’re driving", exact: true })
         .getByRole("link", {
           name: new RegExp(
-            `^${rideName}, .*, Dropping off\\. 2 children are waiting for a guardian$`,
+            `^${rideName}, .*, Dropping off\\. 2 children are waiting to be met$`,
           ),
         }),
     ).toBeVisible();
@@ -488,7 +488,7 @@ test("R6: independent driver and guardians persist arrival and confirm each chil
     ).toBeVisible();
     await expect(badge(a.page, "Dropping off")).toBeVisible();
     await expect(
-      a.page.getByText("1 child is waiting for a guardian", { exact: true }),
+      a.page.getByText("1 child is waiting to be met", { exact: true }),
     ).toBeVisible();
     await expect(
       a.page.getByText("Every child was handed off.", { exact: true }),

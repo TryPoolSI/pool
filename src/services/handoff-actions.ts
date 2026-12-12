@@ -62,7 +62,10 @@ async function executeHandoff(
           throw new Error("validation");
       }
     }
-    if (result.error) return { error: handoffError(result.error.code) };
+    if (result.error) {
+      if (/^PT(409|410|422|423)$/.test(result.error.code)) revalidatePath("/app", "layout");
+      return { error: handoffError(result.error.code, result.error.message) };
+    }
     revalidatePath("/app", "layout");
     return { message: handoffMessage(command) };
   } catch (error) {

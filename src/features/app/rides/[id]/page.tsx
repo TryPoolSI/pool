@@ -14,6 +14,9 @@ import {
 import { notFound } from "@/lib/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { rideTimeShort, rideWhen } from "@/lib/rides";
+import { childRowId } from "../../handoff-form";
+import { useFocusContentAnchor } from "@/ui/content-anchor";
+import { loadPracticeStatuses, practiceRideFacts } from "@/services/practice-handoffs";
 import { rideSummary } from "@/lib/ride-state";
 import { RideForm, ChildChoices, AddChildSheet } from "../../ride-form";
 import { AddVehicleForm, DriverForm } from "../../driver-form";
@@ -61,7 +64,7 @@ async function loadRideDetail({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ family?: string; after_replacement?: string }>;
+  searchParams: Promise<{ family?: string; after_replacement?: string; handoff_child?: string }>;
 }) {
   const { id } = await params;
   if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) notFound();
@@ -76,7 +79,7 @@ async function loadRideDetail({
   if (driving.error)
     throw new Error("Pool couldn’t load this ride’s driver. Try again.");
   const status = driving.data[0];
-  const [trip, handoffs] = await Promise.all([
+  const [trip, handoffs, practice] = await Promise.all([
     client
       .from("ride_trips")
       .select("completed_at")
@@ -86,14 +89,14 @@ async function loadRideDetail({
       .from("ride_handoffs")
       .select("status,recipient_id")
       .eq("ride_id", id),
+    loadPracticeStatuses([id]),
   ]);
   if (trip.error || handoffs.error)
     throw new Error("Pool couldn’t load this ride. Try again.");
   const started = Boolean(trip.data);
   const completed = Boolean(trip.data?.completed_at);
-  const awaitingReceipts = handoffs.data.filter(
-    (item) => item.status === "awaiting_handoff",
-  ).length;
+  const meetingFacts = practiceRideFacts(practice);
+  const replanChild = practice.find((item) => item.needs_replan)?.child_id;
   const now = Date.now();
 
   // A driver from outside the riding families sees the ride through the request.
@@ -123,7 +126,8 @@ async function loadRideDetail({
       status,
       started,
       completed,
-      awaitingReceipts,
+      ...meetingFacts,
+      ended: Date.parse(status.ends_at) <= now,
     });
     const asked =
       status.proposal_status === "pending" &&
@@ -347,7 +351,9 @@ async function loadRideDetail({
       status,
       started,
       completed,
-      awaitingReceipts,
+      meetingFacts,
+      replanChild,
+      focusChild: query.handoff_child,
       // Children who have arrived and wait for this guardian to confirm.
       myReceipts: handoffs.data.filter(
         (item) =>
@@ -485,6 +491,11 @@ function tripFirst(underway: boolean) {
   };
 }
 
+function ReviewMeetingPlan({ rideId, childId }: { rideId: string; childId: string }) {
+  const focus = useFocusContentAnchor();
+  return <UI.Button className="secondary" onPress={() => focus(childRowId(rideId, childId))}>Review who meets your child</UI.Button>;
+}
+
 const RideDetail = createScreen(
   loadRideDetail,
   ({
@@ -495,7 +506,9 @@ const RideDetail = createScreen(
     status,
     started,
     completed,
-    awaitingReceipts,
+    meetingFacts,
+    replanChild,
+    focusChild,
     myReceipts,
     upcoming,
     userId,
@@ -534,7 +547,8 @@ const RideDetail = createScreen(
       status,
       started,
       completed,
-      awaitingReceipts,
+      ...meetingFacts,
+      ended: Date.parse(offer.ends_at) <= Date.now(),
       myReceipts,
     });
 
@@ -808,6 +822,9 @@ const RideDetail = createScreen(
         rideId={id}
         revision={offer.revision}
         timezone={offer.timezone}
+        focusChild={focusChild}
+        practiceRide={{ circleId: offer.circle_id, destination: exact.destination,
+          destinationSummary: offer.destination_summary, startsAt: offer.starts_at, endsAt: offer.ends_at }}
         isDriver={Boolean(status?.is_current_driver)}
         secondary={Boolean(step)}
         cancelled={cancelled}
@@ -904,6 +921,12 @@ const RideDetail = createScreen(
           {rideWhen(offer.starts_at, offer.ends_at, offer.timezone)}
           {offer.direction === "return" ? " · Return" : ""}
         </PageHeading>
+        {replanChild && (
+          <NextStep title="Choose a new meeting plan">
+            <UI.Paragraph style={plain}>Pickup can start once every child has a meeting plan.</UI.Paragraph>
+            <ReviewMeetingPlan rideId={id} childId={replanChild} />
+          </NextStep>
+        )}
         {contexts.length > 1 && (
           <UI.Nav aria-label="Your families">
             {contexts.map((familyId) => (

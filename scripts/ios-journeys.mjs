@@ -483,6 +483,24 @@ export async function nativeJourneys({ device, run, directory }) {
       .eq("name", "Native circle")
       .single()
   ).data.id;
+  const practiceSwitch = "Families in Native circle can ask me to meet children at practice";
+  flow([
+    tap("Offer to meet children at practice"),
+    see("Practice handoffs"),
+    see("When other families need help"),
+    tap(practiceSwitch),
+    see("Availability saved."),
+    tap(practiceSwitch),
+    see("Availability paused."),
+    press("Go back"),
+    see("Native circle"),
+  ]);
+  const practice = await observer.rpc("handoff_settings", { p_family_id: ownFamily });
+  assert.ifError(practice.error);
+  const practiceCircle = practice.data.find((item) => item.circle_id === circle);
+  assert.equal(practiceCircle.available, false);
+  assert.equal(practiceCircle.availability_version, 2);
+  console.log("Native practice settings smoke passed: circle shortcut, accessible personal switch, persistence and back navigation.");
   const nativeChildren = await observer
     .from("children")
     .select("id,display_name,seat_requirement")

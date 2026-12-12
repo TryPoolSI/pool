@@ -215,7 +215,7 @@ export function Loading({ children = "Loading…" }: { children?: string }) {
       aria-live="polite"
       style={[styles.row, { paddingVertical: spacing.lg }]}
     >
-      <ActivityIndicator size="small" color={colors.blue} />
+      <ActivityIndicator aria-hidden accessible={false} size="small" color={colors.blue} />
       <Text style={[styles.text, { color: colors.muted }]}>{children}</Text>
     </View>
   );

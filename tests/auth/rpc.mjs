@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { expect } from "@playwright/test";
 export async function sessionToken(context) {
   const page = context.pages()[0];
@@ -5,6 +6,15 @@ export async function sessionToken(context) {
     const value = localStorage.getItem("pool-auth-v2");
     return value ? JSON.parse(value).access_token : null;
   });
+}
+// Direct ride fixtures use the same ordinary meeting arrangement as an app-created ride.
+export async function designateOwnRecipient(page, ride, child, revision) {
+  const token = await sessionToken(page.context());
+  const { sub } = JSON.parse(Buffer.from(token.split(".")[1], "base64url"));
+  const response = await authenticatedRpc(page, "designate_recipient", {
+    p_ride_id: ride, p_child_id: child, p_recipient_id: sub, p_revision: revision, p_version: 0,
+  });
+  expect(response.ok(), await response.text()).toBe(true);
 }
 export async function replayRpc(captured, context, expected) {
   const token = await sessionToken(context);

@@ -234,7 +234,7 @@ export function HomeDriverCoverage({
         <Banner
           tone="attention"
           icon="warning"
-          title={`${waiting > 25 ? "25+" : waiting} ${waiting === 1 ? "ride needs" : "rides need"} your reply`}
+          title={`${waiting > 25 ? "25+" : waiting} ${waiting === 1 ? "ride needs" : "rides need"} you`}
         >
           <Link className="button primary" href="/app/attention">
             See what’s waiting

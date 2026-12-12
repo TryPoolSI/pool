@@ -16,7 +16,9 @@ Roles inside that audience: family **owners** (manage guardians), **guardians** 
 
 ## Product Purpose
 
-Pool lets families share the driving. Adults form families and circles, register children and vehicles, plan rides, put their own children on rides, agree to drive, hand driving over to someone else, and confirm pickup, arrival and per-child guardian receipt. Success: every ride is visibly covered or visibly uncovered, nobody assumes, and every child's handoff is confirmed.
+Pool lets families share the driving. Adults form families and circles, register children and vehicles, plan rides, put their own children on rides, agree to drive, hand driving over to someone else, and confirm pickup, arrival and each child’s receipt. For an outbound practice ride, a guardian can ask a trusted adult from another family in the circle to meet their child. Success: every ride is visibly covered or visibly uncovered, nobody assumes, and every child's handoff is confirmed.
+
+Practice handoffs are optional. Adults choose where they volunteer. Guardians save trusted adults for each child and circle, then choose who to ask for a particular ride. The adult must accept before pickup and confirm separately when the child is with them. When a request falls through, the family chooses another meeting plan or changes riders before departure.
 
 ## Positioning
 

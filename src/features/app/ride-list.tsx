@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import Link from "@/ui/link";
 import { Icon, StatusBadge } from "./presentation";
 import { rideClockRange, rideWhen, type RideOffer } from "@/lib/rides";
+import { loadPracticeStatuses, practiceRideFacts } from "@/services/practice-handoffs";
 import type { DriverStatus } from "@/lib/drivers";
 import { rideSummary, type RideSummary } from "@/lib/ride-state";
 
@@ -23,7 +24,7 @@ async function loadRideList({
   ];
   const client = await createClient();
   const ids = unique.map((ride) => ride.id);
-  const [session, trips, handoffs] = await Promise.all([
+  const [session, trips, handoffs, practice] = await Promise.all([
     client.auth.getSession(),
     ids.length
       ? client
@@ -37,6 +38,7 @@ async function loadRideList({
           .select("ride_id,status,recipient_id")
           .in("ride_id", ids)
       : { data: [], error: null },
+    loadPracticeStatuses(ids),
   ]);
   if (trips.error || handoffs.error)
     throw new Error("Pool couldn’t load these rides. Try again.");
@@ -46,6 +48,7 @@ async function loadRideList({
       unique,
       trips,
       handoffs,
+      practice,
       showDate,
       me: session.data.session?.user.id,
     },
@@ -122,7 +125,7 @@ export function RideCard({
 export const RideList = createPanel(
   "loadRideList",
   loadRideList,
-  ({ statuses, unique, trips, handoffs, showDate, me }) => (
+  ({ statuses, unique, trips, handoffs, practice, showDate, me }) => (
     <UI.List className="ride-list">
       {unique.map((ride) => {
         const status = statuses.find((item) => item.ride_id === ride.id);
@@ -142,7 +145,8 @@ export const RideList = createPanel(
               status,
               started: Boolean(trip),
               completed: Boolean(trip?.completed_at),
-              awaitingReceipts: awaiting.length,
+              ...practiceRideFacts(practice.filter((item) => item.ride_id === ride.id)),
+              ended: Date.parse(ride.ends_at) <= Date.now(),
               // The same "your move" badge this ride wears on Today.
               myReceipts: awaiting.filter((item) => item.recipient_id === me)
                 .length,

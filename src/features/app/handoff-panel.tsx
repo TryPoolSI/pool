@@ -1,11 +1,15 @@
 import { createContext, useContext } from "react";
+import { ContentAnchor } from "@/ui/content-anchor";
+import Link from "@/ui/link";
+import { loadPracticeStatuses } from "@/services/practice-handoffs";
+import { AskPracticeAdult } from "./handoffs/ask";
 import { View } from "react-native";
 import * as UI from "@/ui/elements";
 import { createPanel } from "@/ui/remote";
 import { colors, spacing, styles } from "@/ui/styles";
 import { createClient } from "@/lib/supabase/client";
 import { progressLabel } from "@/lib/handoffs";
-import { dateInZone, rideClock } from "@/lib/rides";
+import { rideClock, rideTimeShort } from "@/lib/rides";
 import { useSession } from "@/services/session";
 import { HandoffAllForm, HandoffForm, childRowId } from "./handoff-form";
 import { Avatar, Disclosure, StatusBadge } from "./presentation";
@@ -33,6 +37,14 @@ type HandoffQuery = {
   rideId: string;
   revision: number;
   timezone: string;
+  focusChild?: string;
+  practiceRide?: {
+    circleId: string;
+    destination: string;
+    destinationSummary: string;
+    startsAt: string;
+    endsAt: string;
+  };
 };
 
 type HandoffPhase = {
@@ -45,24 +57,33 @@ type HandoffPhase = {
 
 const HandoffPhaseContext = createContext<HandoffPhase | null>(null);
 
-async function loadHandoffPanel({ rideId, revision, timezone }: HandoffQuery) {
+async function loadHandoffPanel({
+  rideId,
+  revision,
+  timezone,
+  focusChild,
+  practiceRide,
+}: HandoffQuery) {
   const client = await createClient();
-  const [user, riders, handoffs, events, driving] = await Promise.all([
-    client.auth.getUser(),
-    client
-      .from("ride_riders")
-      .select("child_id,family_id,display_name")
-      .eq("ride_id", rideId)
-      .order("display_name"),
-    client.from("ride_handoffs").select("*").eq("ride_id", rideId),
-    client
-      .from("ride_events")
-      .select("*")
-      .eq("ride_id", rideId)
-      .order("occurred_at")
-      .order("child_id"),
-    client.rpc("driver_status", { p_ride_id: rideId }),
-  ]);
+  const [user, riders, handoffs, events, driving, statuses] = await Promise.all(
+    [
+      client.auth.getUser(),
+      client
+        .from("ride_riders")
+        .select("child_id,family_id,display_name")
+        .eq("ride_id", rideId)
+        .order("display_name"),
+      client.from("ride_handoffs").select("*").eq("ride_id", rideId),
+      client
+        .from("ride_events")
+        .select("*")
+        .eq("ride_id", rideId)
+        .order("occurred_at")
+        .order("child_id"),
+      client.rpc("driver_status", { p_ride_id: rideId }),
+      loadPracticeStatuses([rideId]),
+    ],
+  );
   if (
     riders.error ||
     handoffs.error ||
@@ -98,16 +119,23 @@ async function loadHandoffPanel({ rideId, revision, timezone }: HandoffQuery) {
     riders.data.some(
       (r) =>
         !ownFamilies.has(r.family_id) &&
-        !handoffs.data.some((h) => h.child_id === r.child_id),
+        !handoffs.data.some((h) => h.child_id === r.child_id) &&
+        !statuses.some(
+          (h) => h.child_id === r.child_id && h.arrangement === "ready",
+        ),
     )
   ) {
-    const ride = await client
-      .from("rides")
-      .select("circle_id")
-      .eq("id", rideId)
-      .maybeSingle();
-    const roster = ride.data
-      ? await client.rpc("circle_roster", { p_circle_id: ride.data.circle_id })
+    const circle =
+      practiceRide?.circleId ??
+      (
+        await client
+          .from("rides")
+          .select("circle_id")
+          .eq("id", rideId)
+          .maybeSingle()
+      ).data?.circle_id;
+    const roster = circle
+      ? await client.rpc("circle_roster", { p_circle_id: circle })
       : null;
     for (const family of roster?.data ?? [])
       familyNames[family.family_id] = family.family_name;
@@ -128,6 +156,8 @@ async function loadHandoffPanel({ rideId, revision, timezone }: HandoffQuery) {
       timezone,
       riders,
       handoffs,
+      statuses,
+      practiceRide,
       events,
       guardians,
       profiles,
@@ -137,13 +167,16 @@ async function loadHandoffPanel({ rideId, revision, timezone }: HandoffQuery) {
         ? firstName(status.current_driver_name || status.driver_name)
         : "",
       familyNames,
-      // Pickup can be confirmed from an hour before the pickup time.
-      open: covered && now >= opens,
-      opensToday:
+      focusChild,
+      // Existing guardian steps retain the UI window. The projection also
+      // enforces the practice window using server time.
+      open:
         covered &&
-        dateInZone(new Date(now), timezone) ===
-          dateInZone(new Date(opens), timezone)
-          ? rideClock(new Date(opens).toISOString(), timezone)
+        now >= opens &&
+        !statuses.some((item) => item.pickup_opens_at),
+      opensAt:
+        covered && status
+          ? rideTimeShort(new Date(opens).toISOString(), timezone)
           : "",
       orderedRiders,
     },
@@ -209,6 +242,23 @@ function MeetChange({
   );
 }
 
+function practicePlanMessage(state: string, recipient: string, child: string) {
+  switch (state) {
+    case "accepted":
+      return `${recipient} accepted this practice handoff.`;
+    case "pending":
+      return `Waiting for ${recipient} to reply. Pickup is blocked until they accept.`;
+    case "expired":
+      return `${recipient}’s plan expired. Choose a family guardian or change riders.`;
+    case "declined":
+      return `${recipient} declined. Choose a new meeting plan for ${child}.`;
+    case "withdrawn":
+      return `${recipient} can’t make it. Choose a new meeting plan for ${child}.`;
+    default:
+      return `${recipient} is unavailable for this handoff. Choose a new meeting plan for ${child}.`;
+  }
+}
+
 type HandoffModel = NonNullable<
   Awaited<ReturnType<typeof loadHandoffPanel>>["model"]
 >;
@@ -219,6 +269,8 @@ function HandoffPanelView({
   timezone,
   riders,
   handoffs,
+  statuses,
+  practiceRide,
   events,
   guardians,
   profiles,
@@ -227,8 +279,9 @@ function HandoffPanelView({
   driverName,
   familyNames,
   open,
-  opensToday,
+  opensAt,
   orderedRiders,
+  focusChild,
 }: HandoffModel) {
   const { started, completed, cancelled, isDriver, secondary } =
     useContext(HandoffPhaseContext)!;
@@ -237,10 +290,15 @@ function HandoffPanelView({
   const canDesignate =
     !started &&
     !cancelled &&
+    !statuses.some((handoff) => handoff.progress !== "scheduled") &&
     !handoffs.data.some((handoff) => handoff.status !== "scheduled") &&
     events.data.length === 0;
   const rows = orderedRiders.map((rider) => {
     const h = handoffs.data.find((item) => item.child_id === rider.child_id);
+    const meeting = statuses.find((item) => item.child_id === rider.child_id);
+    const ready =
+      meeting &&
+      ["ready", "guardian", "accepted"].includes(meeting.arrangement);
     const family = guardians.data
       .filter((g) => g.family_id === rider.family_id)
       .map((g) => ({
@@ -255,31 +313,44 @@ function HandoffPanelView({
       h,
       family,
       own,
-      status: h?.status ?? "scheduled",
-      // Someone is chosen to meet this child, and is still in the family.
-      settled:
-        Boolean(h) && (!own || family.some((g) => g.id === h?.recipient_id)),
+      meeting,
+      version: meeting?.handoff_version ?? h?.version ?? 0,
+      status: meeting?.progress ?? h?.status ?? "scheduled",
+      settled: Boolean(
+        meeting
+          ? ready
+          : h?.recipient_id &&
+              (!own || family.some((g) => g.id === h?.recipient_id)),
+      ),
       receives: Boolean(h) && h?.recipient_id === actor && own,
     };
   });
   // Pickup starts only when every child has someone to meet them.
-  const ready = rows.every((row) => row.settled);
+  const ready = rows.every(
+    (row) => row.settled && !row.meeting?.pickup_blocked,
+  );
   const steps = rows.map((row) => {
     if (cancelled || completed) return null;
     if (row.receives && row.status === "awaiting_handoff") return "receive";
     if (isDriver && row.status === "picked_up") return "arrive";
     if (isDriver && row.status === "scheduled" && (started || (open && ready)))
       return "pickup";
-    if (row.own && canDesignate && !row.settled) return "choose";
+    if (
+      row.own &&
+      canDesignate &&
+      !row.settled &&
+      row.h?.recipient_kind !== "external"
+    )
+      return "choose";
     return null;
   });
   // Two or more children at the same step get one button for all of them.
   const together = (step: "pickup" | "arrive") =>
     rows
       .filter((_, index) => steps[index] === step)
-      .map(({ rider, h }) => ({
+      .map(({ rider, version }) => ({
         child_id: rider.child_id,
-        version: h?.version ?? 0,
+        version,
         name: rider.display_name,
       }));
   const pickups = together("pickup"),
@@ -307,10 +378,10 @@ function HandoffPanelView({
     : !covered
       ? "The trip starts once a driver is confirmed."
       : !open
-        ? isDriver && opensToday
-          ? `You can confirm pickups from ${opensToday}.`
-          : opensToday && driverName
-            ? `${driverName} can confirm pickups from ${opensToday}.`
+        ? isDriver && opensAt
+          ? `You can confirm pickups from ${opensAt}.`
+          : opensAt && driverName
+            ? `${driverName} can confirm pickups from ${opensAt}.`
             : "Trip steps appear here on the day."
         : !ready
           ? isDriver
@@ -345,7 +416,20 @@ function HandoffPanelView({
       )}
       <UI.List style={{ marginBottom: 0 }}>
         {rows.map(
-          ({ rider, h, family, own, status, settled, receives }, index) => {
+          (
+            {
+              rider,
+              h,
+              meeting,
+              version,
+              family,
+              own,
+              status,
+              settled,
+              receives,
+            },
+            index,
+          ) => {
             const name = rider.display_name;
             const step = steps[index];
             const emphasis = index === lead ? "primary" : "secondary";
@@ -353,14 +437,14 @@ function HandoffPanelView({
               ride_id: rideId,
               child_id: rider.child_id,
               revision: String(revision),
-              version: String(h?.version ?? 0),
+              version: String(version),
             };
             const before = status === "scheduled" || status === "picked_up";
             const meets =
-              !completed && h && settled && before
-                ? h.recipient_id === actor
+              !completed && settled && before
+                ? receives || meeting?.request_id
                   ? "You"
-                  : h.recipient_name
+                  : (meeting?.recipient_name ?? h?.recipient_name)
                 : "";
             const times = [
               h?.picked_up_at &&
@@ -374,12 +458,14 @@ function HandoffPanelView({
             const waiting =
               cancelled || completed
                 ? null
-                : !h
-                  ? own
-                    ? null
-                    : `Waiting for ${familyLabel(familyNames[rider.family_id], name)} to say who meets ${name}`
-                  : status === "awaiting_handoff" && !receives
-                    ? `Waiting for ${h.recipient_name} to confirm the handoff`
+                : status === "awaiting_handoff" &&
+                    !receives &&
+                    !meeting?.request_id
+                  ? meeting?.recipient_name
+                    ? `Waiting for ${meeting.recipient_name} to confirm the handoff`
+                    : "Waiting for receipt confirmation"
+                  : !settled && !own && status === "scheduled"
+                    ? `Waiting for ${familyLabel(familyNames[rider.family_id], name)} to say who meets ${name}`
                     : status === "picked_up" && !isDriver && driverName
                       ? `${name} is with ${driverName}`
                       : status === "scheduled" &&
@@ -403,13 +489,19 @@ function HandoffPanelView({
                   >
                     <View style={[styles.row, { flex: 1 }]}>
                       <Avatar name={name} tone={avatarTones[index % 3]} />
-                      <UI.Heading3
+                      <ContentAnchor
                         id={childRowId(rideId, rider.child_id)}
-                        tabIndex={-1}
-                        style={{ flex: 1, marginTop: 0, marginBottom: 0 }}
+                        label={name}
+                        focusOnLoad={focusChild === rider.child_id}
                       >
-                        {name}
-                      </UI.Heading3>
+                        <UI.Heading3
+                          id={childRowId(rideId, rider.child_id)}
+                          tabIndex={-1}
+                          style={{ marginTop: 0, marginBottom: 0 }}
+                        >
+                          {name}
+                        </UI.Heading3>
+                      </ContentAnchor>
                     </View>
                     {(!completed || status === "completed") && (
                       <View aria-live="polite">
@@ -449,6 +541,52 @@ function HandoffPanelView({
                       {waiting}
                     </UI.Small>
                   )}
+                  {own &&
+                    h?.recipient_kind === "external" &&
+                    canDesignate &&
+                    meeting && (
+                      <UI.Paragraph
+                        role="status"
+                        className={settled ? undefined : "notice attention"}
+                      >
+                        {practicePlanMessage(
+                          meeting.arrangement,
+                          meeting.recipient_name,
+                          name,
+                        )}
+                      </UI.Paragraph>
+                    )}
+                  {meeting?.request_id && (
+                    <Link
+                      className="button quiet"
+                      href={`/app/handoffs/${meeting.request_id}`}
+                    >
+                      {status === "awaiting_handoff"
+                        ? `Confirm receipt for ${name}`
+                        : meeting.arrangement === "pending"
+                          ? "Reply to practice handoff"
+                          : "Your practice handoff"}
+                    </Link>
+                  )}
+                  {own &&
+                    canDesignate &&
+                    meeting?.can_request_external &&
+                    practiceRide && (
+                      <AskPracticeAdult
+                        meeting={{
+                          status: meeting,
+                          childName: name,
+                          familyId: rider.family_id,
+                          circleId: practiceRide.circleId,
+                          revision,
+                          destination: practiceRide.destination,
+                          destinationSummary: practiceRide.destinationSummary,
+                          dropoff: practiceRide.endsAt,
+                          startsAt: practiceRide.startsAt,
+                          zone: timezone,
+                        }}
+                      />
+                    )}
                   {step === "choose" && h && (
                     <UI.Paragraph className="notice attention">
                       {`${h.recipient_name} can’t meet ${name} anymore. Choose someone else.`}
@@ -465,7 +603,7 @@ function HandoffPanelView({
                   )}
                   {step === "pickup" && (
                     <HandoffForm
-                      key={`pickup-${h?.version}`}
+                      key={`pickup-${version}`}
                       command="recordPickup"
                       fields={fields}
                       label={`Picked up ${name}`}
@@ -474,7 +612,7 @@ function HandoffPanelView({
                   )}
                   {step === "arrive" && (
                     <HandoffForm
-                      key={`arrival-${h?.version}`}
+                      key={`arrival-${version}`}
                       command="reportArrival"
                       fields={fields}
                       label={`Arrived with ${name}`}
@@ -483,7 +621,7 @@ function HandoffPanelView({
                   )}
                   {step === "receive" && (
                     <HandoffForm
-                      key={`receipt-${h?.version}`}
+                      key={`receipt-${version}`}
                       command="confirmHandoff"
                       fields={fields}
                       label={`I have ${name}`}
@@ -497,7 +635,11 @@ function HandoffPanelView({
                       fields={fields}
                       actor={actor}
                       others={family.filter(
-                        (g) => g.id !== (settled ? h?.recipient_id : actor),
+                        (g) =>
+                          g.id !==
+                          (settled || h?.recipient_kind === "external"
+                            ? h?.recipient_id
+                            : actor),
                       )}
                     />
                   )}
@@ -545,6 +687,8 @@ export function HandoffPanel({
   rideId,
   revision,
   timezone,
+  focusChild,
+  practiceRide,
   started,
   completed,
   cancelled,
@@ -565,6 +709,8 @@ export function HandoffPanel({
         rideId={rideId}
         revision={revision}
         timezone={timezone}
+        focusChild={focusChild}
+        practiceRide={practiceRide}
       />
     </HandoffPhaseContext.Provider>
   );
