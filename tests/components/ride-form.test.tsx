@@ -186,3 +186,31 @@ test("date and zone changes discard choices, and gap drafts hide them", async ()
   await fill("Pickup", "02:30");
   expectNoOccurrenceFields();
 });
+
+test("overnight seeds evaluate each date and submit full local endpoints", async () => {
+  const action = jest.fn().mockResolvedValue({ message: "Ride created" });
+  await render(
+    <CommandForm action={action} label="Create ride">
+      <WhenFields
+        initialDate="2027-11-06"
+        initialTimes={{ pickup: { date: "2027-11-06", time: "23:45" }, dropoff: { date, time: "01:30" } }}
+        timezone="America/Denver"
+        repeatedHour
+      />
+    </CommandForm>,
+  );
+  expect(screen.queryByLabelText("Pickup hour", { exact: true })).toBeNull();
+  expectNoChoice("Drop-off hour");
+  await fireEvent.press(radio("Drop-off hour", "Later hour"));
+  await fill("Pickup date", "2027-11-05");
+  await fill("Pickup", "23:30");
+  expect(screen.getByLabelText("Drop-off")).toHaveDisplayValue("01:30");
+  expect(radio("Drop-off hour", "Later hour")).toBeChecked();
+  await submit();
+  expect(action).toHaveBeenCalledWith(expect.objectContaining({
+    starts_local: "2027-11-05T23:30", ends_local: "2027-11-07T01:30", end_occurrence: "later",
+  }));
+  await fill("Drop-off date", "2027-11-08");
+  await fill("Drop-off date", date);
+  expectNoChoice("Drop-off hour");
+});

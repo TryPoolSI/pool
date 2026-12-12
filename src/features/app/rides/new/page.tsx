@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { useLocalSearchParams } from "expo-router";
 import { dateInZone, deviceTimezone, localDate } from "@/lib/rides";
+import { parseRideReuse } from "@/lib/ride-reuse-path";
 import { newRequestId } from "@/lib/request-id";
 import * as UI from "@/ui/elements";
 import { createScreen } from "@/ui/remote";
@@ -8,6 +10,7 @@ import Link from "@/ui/link";
 import { EmptyState, PageHeading } from "../../presentation";
 import { createClient } from "@/lib/supabase/client";
 import { membershipAction } from "@/services/membership-actions";
+import { useSession } from "@/services/session";
 import {
   AddChildSheet,
   ChildChoices,
@@ -15,6 +18,7 @@ import {
   WhenFields,
 } from "../../ride-form";
 import { RideRouteFields } from "./ride-route-fields";
+import { ReuseRide, RideReuseUnavailable } from "./reuse-ride";
 
 type Named = { id: string; name: string };
 type Roster = { family_id: string; family_name: string }[];
@@ -205,7 +209,7 @@ function Planner({
   );
 }
 
-const NewRide = createScreen(loadNewRide, (model) => (
+const OrdinaryPlanner = createScreen(loadNewRide, (model) => (
   <UI.Box className="ride-plan">
     <PageHeading title="Plan a ride">
       {"circles" in model && model.circles?.length === 1
@@ -236,4 +240,17 @@ const NewRide = createScreen(loadNewRide, (model) => (
     )}
   </UI.Box>
 ));
-export default NewRide;
+export default function NewRide() {
+  const query = parseRideReuse(useLocalSearchParams());
+  const { user } = useSession();
+  if (query.kind === "ordinary") return <OrdinaryPlanner />;
+  if (query.kind === "unavailable") return <RideReuseUnavailable />;
+  return user && (
+    <ReuseRide
+      key={`${user.id}:${query.source}:${query.mode}`}
+      userId={user.id}
+      sourceId={query.source}
+      mode={query.mode}
+    />
+  );
+}

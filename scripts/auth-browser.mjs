@@ -305,10 +305,9 @@ try {
   );
   const notificationMigration = "20261212000000_notifications.sql";
   const practiceMigration = "20261212043838_practice_handoffs.sql";
-  const deferredMigrations = new Set([notificationMigration, practiceMigration]);
   cpSync("supabase/migrations", join(directory, "supabase/migrations"), {
     recursive: true,
-    filter: (path) => !deferredMigrations.has(basename(path)),
+    filter: (path) => !path.endsWith(".sql") || basename(path) < notificationMigration,
   });
   disposableSupabase(["db", "push", "--local", ...args], {
     stdio: ["ignore", "inherit", "inherit"],
@@ -330,6 +329,12 @@ try {
     stdio: ["ignore", "inherit", "inherit"],
   });
   await verifyPracticeUpgrade();
+  cpSync("supabase/migrations", join(directory, "supabase/migrations"), {
+    recursive: true,
+  });
+  disposableSupabase(["db", "push", "--local", ...args], {
+    stdio: ["ignore", "inherit", "inherit"],
+  });
   function generatedTypes() {
     const database = new URL(status.DB_URL);
     assert.equal(database.hostname, "127.0.0.1");

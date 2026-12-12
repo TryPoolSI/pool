@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
+import { registerAuthTestLoader } from "./auth-test-loader.mjs";
+import { verifiedUser } from "../src/lib/auth/identity.ts";
+
+const loader = registerAuthTestLoader();
+const {
   appReturnPath,
   protectedReturnPath,
   emailLinkType,
   validTokenHash,
-} from "../src/lib/auth/paths.ts";
-import { verifiedUser } from "../src/lib/auth/identity.ts";
+} = await import("../src/lib/auth/paths.ts");
+loader.deregister();
 
 test("return paths stay inside /app after decoding and normalization", () => {
   for (const input of [
@@ -84,4 +88,19 @@ test("protected return paths retain ride selectors and keep invitation fragments
     protectedReturnPath("/app/invitations", { "#": "kind=guardian&token=secret" }),
     "/app/invitations",
   );
+});
+
+test("protected reuse links keep only a valid mode and source pair", () => {
+  const source = "AAAAAAAA-1111-2222-3333-444444444444";
+  const path = "/app/rides/new";
+  for (const reuse of ["return", "next-week"])
+    assert.equal(protectedReturnPath(path, { reuse, source, pickup: "private" }),
+      `${path}?reuse=${reuse}&source=${source.toLowerCase()}`);
+  for (const params of [
+    { reuse: "return" }, { source }, { reuse: "weekly", source },
+    { reuse: ["return", "return"], source }, { reuse: "return", source: [source, source] },
+    { reuse: "return", source: "a---" }, { reuse: "return", source, family: "" },
+    { reuse: "return", source, circle: source }, { reuse: "return", source, date: "2027-01-01" },
+  ]) assert.equal(protectedReturnPath(path, params), `${path}?reuseUnavailable=1`);
+  assert.equal(protectedReturnPath("/app/account/ride-planning", {}), "/app/account/ride-planning");
 });

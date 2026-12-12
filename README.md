@@ -12,6 +12,11 @@ vehicles, plan rides, explicitly accept driving and consent for their own childr
 request driver replacements, and report pickup/arrival and guardian receipt per
 child. GPS, push notifications, recurrence and offline writes are not implemented.
 
+Joined families can reuse a ride for the return trip or following week, review
+the prefilled plan, and collect fresh approvals for the new ride. Account → Ride
+planning controls the suggested return interval and whether families from the
+original ride start selected.
+
 ## Local setup
 
 Use Node **24.22.1** from `.nvmrc`, npm and a running Docker-compatible runtime.

@@ -23,6 +23,37 @@ over the next year; use the weekly date selector for other dates. There is no
 ride directory for other circle members. Every active ride is unassigned and
 explicitly needs a driver. Past times do not imply completion.
 
+## Reusing a ride
+
+**Add return ride** and **Repeat next week** appear below **Where** for current
+guardians of joined families with access to the exact route. Return drafts are
+available for outbound rides through their local scheduled drop-off date. A
+weekly draft is available while the proposed pickup can still be in the future.
+An open draft stays editable if its suggested time passes. Creation requires a
+future pickup and a drop-off after pickup.
+
+The return draft reverses the route and suggests a pickup after the scheduled
+drop-off, with the original ride’s elapsed duration. The weekly draft preserves
+both local clock times and advances each date seven calendar days in the source
+timezone. Parents can edit the route, dates, times, children and invitations
+before creating the ride. If the seed spans midnight, the two dates stay separately
+editable. Repeated hours require a choice for each affected endpoint. Return
+drafts preselect the occurrence matching the computed instant.
+
+**Account → Ride planning** saves two per-adult preferences. The return pickup
+interval defaults to 60 minutes with 30, 90 and 120 minutes as alternatives.
+Preselection defaults to families who joined or were invited to the original
+ride and still belong to the circle. Parents can review and edit invitations for
+each ride. The authenticated preferences RPC writes only the acting adult’s row
+in `ride_planning_preferences`. These settings apply when a draft opens.
+
+Reuse creates one independent ride through `create_ride`. Other families receive
+fresh invitations, the driver agrees for this ride, and guardians confirm its
+handoffs. The current guardian selects their own riders and Pool takes current
+rider snapshots. Cancellation applies to the individual ride. An uncertain
+creation can be checked in Schedule or retried from the same form with its
+request UUID.
+
 ## Privacy and authority
 
 | Data | Visibility |

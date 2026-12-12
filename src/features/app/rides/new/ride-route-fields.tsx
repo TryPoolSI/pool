@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { newRequestId } from "@/lib/request-id";
+import { addressOverrides } from "@/lib/ride-reuse";
 import {
   saveRoute,
   useSavedRoutes,
@@ -53,9 +54,17 @@ function SaveRouteForm({
   );
 }
 
-export function RideRouteFields({ familyId }: { familyId: string }) {
+export function RideRouteFields({
+  familyId,
+  initial,
+  direction,
+}: {
+  familyId: string;
+  initial?: RouteLocations;
+  direction?: string;
+}) {
   const routes = useSavedRoutes(familyId);
-  const [locations, setLocations] = useState(initialLocations);
+  const [locations, setLocations] = useState(initial ?? initialLocations);
   const [selectedRoute, setSelectedRoute] = useState("");
   const savedRoutes =
     routes.isFetchedAfterMount && !routes.isError ? (routes.data ?? []) : [];
@@ -69,7 +78,8 @@ export function RideRouteFields({ familyId }: { familyId: string }) {
     const route = savedRoutes.find((item) => item.id === id);
     if (!route) return;
     const { pickup_summary, destination_summary, pickup, destination } = route;
-    setLocations({ pickup_summary, destination_summary, pickup, destination });
+    const exact = { pickup_summary, destination_summary, pickup, destination };
+    setLocations(initial ? addressOverrides(exact) : exact);
     setSelectedRoute(id);
   }
   const canSave = Boolean(
@@ -127,21 +137,30 @@ export function RideRouteFields({ familyId }: { familyId: string }) {
       <UI.Paragraph>
         Use place names. Invited families see these before they join.
       </UI.Paragraph>
-      <UI.Label>
-        Direction
-        <UI.Choice
-          name="direction"
-          options={[
-            { value: "outbound", label: "Outbound" },
-            { value: "return", label: "Return" },
-          ]}
-        />
-      </UI.Label>
+      {direction ? (
+        <UI.Paragraph>
+          Direction · {direction === "return" ? "Return" : "Outbound"}
+        </UI.Paragraph>
+      ) : (
+        <UI.Label>
+          Direction
+          <UI.Choice
+            name="direction"
+            options={[
+              { value: "outbound", label: "Outbound" },
+              { value: "return", label: "Return" },
+            ]}
+          />
+        </UI.Label>
+      )}
       {/* Registered even while the disclosure is closed, so typed addresses
           are never dropped. Empty means "same as the place name". */}
       <UI.Field type="hidden" name="pickup" value={locations.pickup} />
       <UI.Field type="hidden" name="destination" value={locations.destination} />
-      <Disclosure title="Add exact addresses">
+      <Disclosure
+        title={initial ? "Exact addresses" : "Add exact addresses"}
+        open={Boolean(initial?.pickup || initial?.destination)}
+      >
         <UI.Paragraph>
           Optional. Only families on the ride and the driver see these.
         </UI.Paragraph>

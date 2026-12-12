@@ -428,6 +428,8 @@ test("M1: an asked driver's yes sets the ride with no approvals, unanswered fami
     await expect(
       d.page.getByText("111 Private M1 Pickup", { exact: true }),
     ).toBeVisible();
+    await expect(d.page.getByRole("link", { name: "Add return ride", exact: true })).toHaveCount(0);
+    await expect(d.page.getByRole("link", { name: "Repeat next week", exact: true })).toHaveCount(0);
     await expect(
       d.page.getByText("1 rider · bring 1 booster", { exact: true }),
     ).toBeVisible();
