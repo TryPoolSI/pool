@@ -8,6 +8,7 @@ export async function loadActiveFamily(
   client: ReturnType<typeof createClient>,
   userId: string,
   signal?: AbortSignal,
+  authorization?: string,
 ): Promise<ActiveFamily | null> {
   const query = client
     .from("family_members")
@@ -15,6 +16,7 @@ export async function loadActiveFamily(
     .eq("user_id", userId)
     .is("removed_at", null);
   if (signal) query.abortSignal(signal);
+  if (authorization) query.setHeader("Authorization", authorization);
   const { data, error } = await query.maybeSingle();
   if (error || (data && !data.families))
     throw new Error("Your family membership could not be loaded.");

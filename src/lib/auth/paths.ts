@@ -1,4 +1,7 @@
+import { parseRideReuse, rideReusePath, unavailableRideReusePath } from "../ride-reuse-path";
+
 export const ACCOUNT_PATH = "/app/account";
+export const RIDE_PLANNING_PATH = "/app/account/ride-planning";
 export const INVITATIONS_PATH = "/app/invitations";
 export const INVITATION_SIGN_IN = "/sign-in?next=/app/invitations";
 export const INVITATION_SIGN_UP = "/sign-up?next=/app/invitations";
@@ -47,6 +50,11 @@ export function protectedReturnPath(
   pathname: string,
   params: Record<string, string | string[] | undefined>,
 ) {
+  if (pathname === "/app/rides/new") {
+    const draft = parseRideReuse(params);
+    if (draft.kind === "reuse") return rideReusePath(draft.mode, draft.source);
+    if (draft.kind === "unavailable") return unavailableRideReusePath;
+  }
   const names =
     pathname === "/app/rides/new"
       ? ["family", "circle"]

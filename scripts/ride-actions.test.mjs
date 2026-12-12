@@ -30,6 +30,7 @@ mock.module(new URL("../src/lib/supabase/client.ts", import.meta.url).href, {
   exports: {
     createClient: async () => ({
       auth: {
+        getSession: async () => ({ data: { session: { user: { id: "actor" }, access_token: "actor-token" } } }),
         getUser: async () => ({
           data: {
             user: authenticated
@@ -43,7 +44,7 @@ mock.module(new URL("../src/lib/supabase/client.ts", import.meta.url).href, {
           error: null,
         }),
       },
-      rpc,
+      rpc: (...args) => Object.assign(rpc(...args), { setHeader: (...header) => headers.push(header) }),
       from,
     }),
   },
@@ -57,6 +58,7 @@ after(() => mock.restoreAll());
 const family = crypto.randomUUID(),
   child = crypto.randomUUID(),
   ride = crypto.randomUUID();
+const headers = [];
 const rideFields = {
   command: "createRide",
   family_id: family,
@@ -90,7 +92,8 @@ beforeEach(() => {
   reads.length = 0;
   queryClient.clear();
   rpc.mock.resetCalls();
-  rpc.mock.mockImplementation(async () => ({ data: "saved-id", error: null }));
+  headers.length = 0;
+  rpc.mock.mockImplementation(async (name, args) => ({ data: name === "create_ride" ? args.p_id : "saved-id", error: null }));
 });
 test("every ride action authenticates and ignores supplied actor or previous success", async () => {
   authenticated = false;
@@ -118,6 +121,33 @@ test("create uses explicit zone, stable request ID, own context and public-sessi
   assert.equal(args.p_id, ride);
   assert.equal(args.p_family_id, family);
   assert.equal(Object.hasOwn(args, "p_created_by"), false);
+});
+test("create distinguishes a conflict from an uncertain response before naming recipients", async () => {
+  for (const [response, message] of [
+    [{ data: crypto.randomUUID(), error: null }, /may have been saved.*Schedule/],
+    [{ data: null, error: { code: "", message: "Network error" }, status: 0 }, /may have been saved.*Schedule/],
+    [{ data: null, error: { code: "PT409" } }, /already have been saved with different details/],
+  ]) {
+    rpc.mock.resetCalls();
+    rpc.mock.mockImplementation(async () => response);
+    const result = await rideAction({}, { ...fields, ride_id: ride.toUpperCase() });
+    assert.match(result.error, message);
+    assert.equal(result.path, undefined);
+    assert.equal(rpc.mock.callCount(), 1);
+    assert.equal(rpc.mock.calls[0].arguments[1].p_id, ride);
+    assert.deepEqual(reads, []);
+  }
+});
+test("reuse requires future pickup and the opening account while ordinary creation still accepts past times", async () => {
+  const past = { ...fields, starts_local: "2000-01-01T12:00", ends_local: "2000-01-01T13:00" };
+  assert.match((await rideAction({}, past, "actor")).error, /pickup time in the future/);
+  assert.match((await rideAction({}, fields, "different account")).error, /Sign in/);
+  assert.equal(rpc.mock.callCount(), 0);
+  assert.equal((await rideAction({}, past)).path, `/app/rides/${ride}`);
+
+  const future = { ...fields, starts_local: "2099-01-01T12:00", ends_local: "2099-01-01T13:00" };
+  assert.equal((await rideAction({}, future, "actor")).path, `/app/rides/${ride}`);
+  assert.deepEqual(headers, [["Authorization", "Bearer actor-token"]]);
 });
 test("closed daylight-saving controls default to rejecting repeated hours", async () => {
   const draft = {
@@ -251,7 +281,7 @@ test("all mutations preserve DB authority denials, stale conflicts, and backend 
   rpc.mock.mockImplementation(async () => {
     throw new Error("private network failure");
   });
-  assert.match((await rideAction({}, form(fields))).error, /didn’t go through/);
+  assert.match((await rideAction({}, form(fields))).error, /may have been saved.*Schedule/);
   rpc.mock.resetCalls();
   assert.ok(
     (
@@ -265,10 +295,10 @@ test("all mutations preserve DB authority denials, stale conflicts, and backend 
 });
 test("joining, creating or changing riders names the acting guardian to meet their own children, and only where nobody is named yet", async () => {
   const other = crypto.randomUUID();
-  const offers = (name) =>
+  const offers = (name, args) =>
     name === "ride_offer"
       ? { data: [{ family_id: family, revision: 5 }], error: null }
-      : { data: "saved-id", error: null };
+      : { data: name === "create_ride" ? args.p_id : "saved-id", error: null };
   const met = () =>
     rpc.mock.calls
       .filter((call) => call.arguments[0] === "designate_recipient")
@@ -280,7 +310,7 @@ test("joining, creating or changing riders names the acting guardian to meet the
     p_revision: 5,
     p_version: 0,
   });
-  rpc.mock.mockImplementation(async (name) => offers(name));
+  rpc.mock.mockImplementation(async (name, args) => offers(name, args));
   for (const [extra, message] of [
     [{}, "Ride created"],
     [

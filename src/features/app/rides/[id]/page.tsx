@@ -14,6 +14,8 @@ import {
 import { notFound } from "@/lib/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { rideTimeShort, rideWhen } from "@/lib/rides";
+import { canReuseRide, isReuseDateEligible } from "@/lib/ride-reuse";
+import { rideReuseLabels, rideReusePath, type RideReuseMode } from "@/lib/ride-reuse-path";
 import { childRowId } from "../../handoff-form";
 import { useFocusContentAnchor } from "@/ui/content-anchor";
 import { loadPracticeStatuses, practiceRideFacts } from "@/services/practice-handoffs";
@@ -33,6 +35,7 @@ import {
   loadAssignedVehicle,
 } from "../../driver-panel";
 import { ReplacementPanel } from "../../replacement-panel";
+import { loadActiveFamily } from "@/services/active-family";
 
 const plain = { marginVertical: 0 } as const;
 const cardTitle = { marginBottom: 0 } as const;
@@ -338,6 +341,17 @@ async function loadRideDetail({
   const assignedVehicle = status
     ? await loadAssignedVehicle(client, status, options.data)
     : undefined;
+  const userId = session.data.session?.user.id;
+  const reuseModes: RideReuseMode[] = [];
+  if (userId && locations.data && offer.status === "joined" && !offer.cancelled_at) {
+    // A missing family read only withholds the optional actions. The ride
+    // itself continues to use the detail screen's existing access rules.
+    const family = await loadActiveFamily(client, userId).catch(() => null);
+    if (canReuseRide(offer, family?.id)) {
+      for (const mode of ["return", "next-week"] as const)
+        if (isReuseDateEligible(mode, offer, now)) reuseModes.push(mode);
+    }
+  }
   const familyNames = new Map<string, string>([
     ...roster.data.map((item) => [item.family_id, item.family_name] as const),
     ...families.data.map((item) => [item.id, item.name] as const),
@@ -361,7 +375,8 @@ async function loadRideDetail({
           item.recipient_id === session.data.session?.user.id,
       ).length,
       upcoming: Date.parse(offer.starts_at) > now,
-      userId: session.data.session?.user.id,
+      userId,
+      reuseModes,
       children: children.data,
       exact: locations.data,
       riders: riders.data,
@@ -512,6 +527,7 @@ const RideDetail = createScreen(
     myReceipts,
     upcoming,
     userId,
+    reuseModes,
     children,
     exact,
     riders,
@@ -802,6 +818,15 @@ const RideDetail = createScreen(
           <UI.Paragraph style={plain}>
             Join to see addresses and who’s riding.
           </UI.Paragraph>
+        )}
+        {reuseModes.length > 0 && (
+          <View style={styles.actionRow}>
+            {reuseModes.map((mode) => (
+              <Link key={mode} className="text-link" href={rideReusePath(mode, offer.id)}>
+                {rideReuseLabels[mode]}
+              </Link>
+            ))}
+          </View>
         )}
       </UI.Section>
     );

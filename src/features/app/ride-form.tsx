@@ -16,6 +16,8 @@ export function RideForm({
   onResult,
   tone,
   after,
+  reuseUserId,
+  reviewRequired,
 }: {
   command: string;
   fields?: Record<string, string>;
@@ -24,33 +26,39 @@ export function RideForm({
   onResult?: (result: RideState) => void;
   tone?: "danger" | "quiet";
   after?: "open" | "close" | "toast" | "inline";
+  reuseUserId?: string;
+  reviewRequired?: boolean;
 }) {
   return (
     <CommandForm
-      action={(values) => rideAction({}, values)}
+      action={(values) =>
+        reuseUserId ? rideAction({}, values, reuseUserId) : rideAction({}, values)
+      }
       fields={{ command, ...fields }}
       label={label}
       creates={command === "createRide"}
       onResult={onResult}
       tone={tone}
       after={after}
+      submitState={reviewRequired ? "disabled" : undefined}
     >
       {children}
     </CommandForm>
   );
 }
 
-// The family's own children as tappable rows. With selectOnly, a family with
-// one child has that child chosen already, and a child added from this screen
-// arrives chosen.
+// The family's own children as tappable rows. The ordinary planner uses
+// selectOnly for defaults. Reuse drafts manage selection through onSelectedChange.
 export function ChildChoices({
   children,
   selected = [],
   selectOnly = false,
+  onSelectedChange,
 }: {
   children: { id: string; display_name: string }[];
   selected?: string[];
   selectOnly?: boolean;
+  onSelectedChange?: (id: string, checked: boolean) => void;
 }) {
   // The children present when the form first rendered.
   const [initial] = useState(() => new Set(children.map((child) => child.id)));
@@ -64,6 +72,12 @@ export function ChildChoices({
               type="checkbox"
               name="child_ids"
               value={child.id}
+              checked={
+                onSelectedChange ? selected.includes(child.id) : undefined
+              }
+              onCheckedChange={
+                onSelectedChange && ((checked) => onSelectedChange(child.id, checked))
+              }
               defaultChecked={
                 selected.includes(child.id) ||
                 (selectOnly &&
@@ -84,7 +98,13 @@ export function ChildChoices({
 
 // Adds a child without leaving the task at hand. The list behind the sheet
 // refreshes and the sheet closes itself.
-export function AddChildSheet({ familyId }: { familyId: string }) {
+export function AddChildSheet({
+  familyId,
+  onSaved,
+}: {
+  familyId: string;
+  onSaved?: (id: string) => void;
+}) {
   // A fresh request id per saved child, so the sheet can be used again.
   const [attempt, setAttempt] = useState(0);
   return (
@@ -96,7 +116,10 @@ export function AddChildSheet({ familyId }: { familyId: string }) {
       <AddChildForm
         key={attempt}
         familyId={familyId}
-        onSaved={() => setAttempt((count) => count + 1)}
+        onSaved={(id) => {
+          setAttempt((count) => count + 1);
+          onSaved?.(id);
+        }}
       />
     </ActionDialog>
   );
@@ -106,7 +129,7 @@ function AddChildForm({
   onSaved,
 }: {
   familyId: string;
-  onSaved: () => void;
+  onSaved: (id: string) => void;
 }) {
   const [id] = useState(newRequestId);
   return (
@@ -115,7 +138,7 @@ function AddChildForm({
       fields={{ child_id: id, family_id: familyId, revision: "0" }}
       label="Add child"
       onResult={(result) => {
-        if (!result.error) onSaved();
+        if (!result.error) onSaved(id.toLowerCase());
       }}
     >
       <UI.Label>
@@ -166,31 +189,50 @@ function occurrenceValue(value: string): Occurrence {
   return occurrenceOptions.find((option) => option.value === value)?.value ?? "";
 }
 
-// One date and two clock times. Drop-off follows pickup by half an hour until
-// the person sets it. The timezone is the device's and is never asked for.
+type InitialClock = {
+  date: string;
+  time: string;
+  occurrence?: Exclude<Occurrence, "">;
+};
+
+// A blank planner suggests a half-hour ride until drop-off is edited. Seeded
+// drafts already have both clock times and may span two local calendar dates.
 export function WhenFields({
   initialDate,
+  initialTimes,
   timezone,
   repeatedHour = false,
 }: {
   initialDate: string;
+  initialTimes?: { pickup: InitialClock; dropoff: InitialClock };
   timezone: string;
   repeatedHour?: boolean;
 }) {
-  const [date, setDate] = useState(initialDate);
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
-  const [endChosen, setEndChosen] = useState(false);
-  const [startOccurrence, setStartOccurrence] = useState<Occurrence>("");
-  const [endOccurrence, setEndOccurrence] = useState<Occurrence>("");
+  const [startDate, setStartDate] = useState(initialDate);
+  const [dropoffDate, setDropoffDate] = useState(
+    initialTimes?.dropoff.date ?? initialDate,
+  );
+  const [spansDates] = useState(
+    Boolean(initialTimes && initialTimes.dropoff.date !== initialDate),
+  );
+  const endDate = spansDates ? dropoffDate : startDate;
+  const [start, setStart] = useState(initialTimes?.pickup.time ?? "");
+  const [end, setEnd] = useState(initialTimes?.dropoff.time ?? "");
+  const [endChosen, setEndChosen] = useState(Boolean(initialTimes));
+  const [startOccurrence, setStartOccurrence] = useState<Occurrence>(
+    initialTimes?.pickup.occurrence ?? "",
+  );
+  const [endOccurrence, setEndOccurrence] = useState<Occurrence>(
+    initialTimes?.dropoff.occurrence ?? "",
+  );
   const [lastTimezone, setLastTimezone] = useState(timezone);
   const startRepeated = useMemo(
-    () => repeatedHour && isRepeatedLocalTime(date, start, timezone),
-    [repeatedHour, date, start, timezone],
+    () => repeatedHour && isRepeatedLocalTime(startDate, start, timezone),
+    [repeatedHour, startDate, start, timezone],
   );
   const endRepeated = useMemo(
-    () => repeatedHour && isRepeatedLocalTime(date, end, timezone),
-    [repeatedHour, date, end, timezone],
+    () => repeatedHour && isRepeatedLocalTime(endDate, end, timezone),
+    [repeatedHour, endDate, end, timezone],
   );
   if (timezone !== lastTimezone) {
     setLastTimezone(timezone);
@@ -200,20 +242,40 @@ export function WhenFields({
   return (
     <>
       <UI.Label>
-        Date
+        {spansDates ? "Pickup date" : "Date"}
         <UI.Field
-          name="date"
+          name={spansDates ? "starts_date" : "date"}
           type="date"
-          value={date}
+          value={startDate}
           onChange={({ target }) => {
-            if (target.value === date) return;
-            setDate(target.value);
+            if (target.value === startDate) return;
+            setStartDate(target.value);
             setStartOccurrence("");
-            setEndOccurrence("");
+            if (!spansDates) setEndOccurrence("");
           }}
           required
         />
       </UI.Label>
+      {spansDates && (
+        <>
+          <UI.Label>
+            Drop-off date
+            <UI.Field
+              name="ends_date"
+              type="date"
+              value={endDate}
+              onChange={({ target }) => {
+                if (target.value === endDate) return;
+                setDropoffDate(target.value);
+                setEndOccurrence("");
+              }}
+              required
+            />
+          </UI.Label>
+          <UI.Field type="hidden" name="starts_local" value={`${startDate}T${start}`} />
+          <UI.Field type="hidden" name="ends_local" value={`${endDate}T${end}`} />
+        </>
+      )}
       <UI.Box style={{ flexDirection: "row", gap: spacing.md }}>
         <UI.Box style={{ flex: 1 }}>
           <UI.Label>

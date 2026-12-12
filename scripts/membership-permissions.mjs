@@ -221,6 +221,36 @@ export async function permissionTests(status, sql) {
     p_phone: " ",
   });
   assert.deepEqual(cleared, { display_name: "Oak owner", phone: null, home_address: null });
+  const preferenceTable = "ride_planning_preferences";
+  const savePreferences = "save_ride_planning_preferences";
+  const preferences = { p_return_buffer_minutes: 90, p_preselect_original_families: false };
+  assert.ok((await anon.from(preferenceTable).select("*")).error);
+  await denied(anon, savePreferences, preferences, "42501");
+  await denied(owner.client, savePreferences, { ...preferences, p_user_id: guardian.id });
+  await denied(owner.client, savePreferences, { ...preferences, p_return_buffer_minutes: 45 }, "PT400");
+  await denied(owner.client, savePreferences, { ...preferences, p_preselect_original_families: null }, "PT400");
+  const missingPreferences = await owner.client.from(preferenceTable).select("*").maybeSingle();
+  assert.ifError(missingPreferences.error);
+  assert.equal(missingPreferences.data, null);
+  // Preferences are available immediately after signup, before a profile exists.
+  await ok(newcomer.client, savePreferences, preferences);
+  assert.deepEqual((await newcomer.client.from(preferenceTable).select("*").single()).data, {
+    user_id: newcomer.id, return_buffer_minutes: 90, preselect_original_families: false,
+  });
+  await ok(owner.client, savePreferences, preferences);
+  const sameFamilyRead = await guardian.client.from(preferenceTable).select("*").eq("user_id", owner.id);
+  assert.ifError(sameFamilyRead.error);
+  assert.deepEqual(sameFamilyRead.data, []);
+  assert.equal((await owner.client.from(preferenceTable).update({ return_buffer_minutes: 30 }).eq("user_id", owner.id)).error?.code, "42501");
+  assert.equal((await guardian.client.from(preferenceTable).insert({ user_id: guardian.id })).error?.code, "42501");
+  assert.equal((await owner.client.from(preferenceTable).delete().eq("user_id", owner.id)).error?.code, "42501");
+  await ok(owner.client, savePreferences, { p_return_buffer_minutes: 120, p_preselect_original_families: true });
+  const otherSession = userClient();
+  assert.ifError((await otherSession.auth.signInWithPassword({ email: owner.email, password: owner.password })).error);
+  const crossDeviceRead = await otherSession.from(preferenceTable).select("*").single();
+  assert.ifError(crossDeviceRead.error);
+  assert.deepEqual(crossDeviceRead.data, { user_id: owner.id, return_buffer_minutes: 120, preselect_original_families: true });
+  assert.match(sql("select prosecdef::text from pg_proc where oid = 'public.save_ride_planning_preferences(integer,boolean)'::regprocedure"), /^false$/);
   await ok(newcomer.client, "save_account_details", { p_display_name: "Invited adult" });
   await denied(newcomer.client, "save_vehicle", {
     p_id: crypto.randomUUID(), p_label: "Premature car", p_passenger_seats: 4,
