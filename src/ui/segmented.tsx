@@ -63,6 +63,8 @@ export function Segmented({
     select(options[next].value);
   }
 
+  const selectedIndex = options.findIndex((option) => option.value === value);
+  const tabStopIndex = disabled ? -1 : Math.max(0, selectedIndex);
   const keyboard: Pick<ViewProps, "onKeyDownCapture"> | undefined =
     Platform.OS === "web"
       ? {
@@ -87,8 +89,8 @@ export function Segmented({
         disabled ? styles.disabled : undefined,
       ]}
     >
-      {options.map((option) => {
-        const selected = option.value === value;
+      {options.map((option, index) => {
+        const selected = index === selectedIndex;
         return (
           <Pressable
             key={option.value}
@@ -97,7 +99,7 @@ export function Segmented({
             aria-checked={selected}
             accessibilityState={{ checked: selected, disabled }}
             disabled={disabled}
-            tabIndex={Platform.OS === "web" ? (disabled || !selected ? -1 : 0) : undefined}
+            tabIndex={Platform.OS === "web" ? (index === tabStopIndex ? 0 : -1) : undefined}
             onPress={() => select(option.value)}
             style={{
               flex: stacked ? undefined : 1,
