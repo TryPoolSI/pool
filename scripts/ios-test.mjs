@@ -48,6 +48,22 @@ function hasReusableCIProject() {
     )
   );
 }
+function warmExpoMacros() {
+  const scanner = resolve(
+    "node_modules/expo-modules-macros/apple/ExpoModulesMacros",
+  );
+  if (!existsSync(scanner)) return;
+  // Warm macOS first-launch verification and page cache for the macro scanner
+  // before xcodebuild runs `[Expo] Configure project` with its hardcoded 5s
+  // timeout on a warm-cache runner where pod install and swiftc are skipped.
+  timed("ExpoModulesMacros warm-up", () => {
+    spawnSync(
+      scanner,
+      ["scan-modules", resolve("node_modules/expo-modules-core")],
+      { stdio: "ignore", timeout: 60_000 },
+    );
+  });
+}
 function buildSimulator(args, ciSmoke) {
   timed("Xcode Release build", () => {
     if (!ciSmoke) {
@@ -57,13 +73,28 @@ function buildSimulator(args, ciSmoke) {
     const log = resolve("test-results/ios/xcodebuild.log");
     mkdirSync(resolve("test-results/ios"), { recursive: true });
     console.log(`Full Xcode build output will be retained in ${log}.`);
-    const output = openSync(log, "w");
-    try {
-      run("xcodebuild", ["-showBuildTimingSummary", ...args], {
-        stdio: ["ignore", output, output],
-      });
-    } finally {
-      closeSync(output);
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const output = openSync(log, "w");
+      try {
+        run("xcodebuild", ["-showBuildTimingSummary", ...args], {
+          stdio: ["ignore", output, output],
+        });
+        return;
+      } catch (error) {
+        const buildLog = existsSync(log) ? readFileSync(log, "utf8") : "";
+        if (
+          attempt === 1 &&
+          buildLog.includes("`ExpoModulesMacros scan-modules` timed out")
+        ) {
+          console.warn(
+            "ExpoModulesMacros scan-modules timed out under build load; retrying xcodebuild once.",
+          );
+          continue;
+        }
+        throw error;
+      } finally {
+        closeSync(output);
+      }
     }
   });
 }
@@ -210,6 +241,7 @@ if (!process.argv.includes("--from-harness") && !smoke) {
       // The Release bundle phase runs every build. Require it to write a fresh
       // bundle even when DerivedData contains an application from another SHA.
       rmSync(bundle, { force: true });
+      warmExpoMacros();
     }
     const buildArgs = [
       "-workspace",
