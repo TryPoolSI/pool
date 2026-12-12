@@ -10,3 +10,15 @@ export async function verifiedUser(client: SupabaseClient, accessToken?: string)
   const user = data.user;
   return !error && isConfirmedEmailUser(user) ? user : null;
 }
+
+export async function accountAuthorization(
+  client: SupabaseClient,
+  expectedAccount: string | undefined,
+): Promise<string> {
+  const { data: { session } } = await client.auth.getSession();
+  // Bind the request to its account-scoped cache key, even if another tab
+  // switches accounts before the request starts. The RPC verifies authority.
+  if (!expectedAccount || session?.user.id !== expectedAccount)
+    throw new Error("Your account changed. Open this screen again.");
+  return `Bearer ${session.access_token}`;
+}

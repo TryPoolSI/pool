@@ -15,6 +15,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
         style={{ width: compact ? 36 : 44, height: compact ? 36 : 44 }}
       />
       <UI.Strong
+        maxFontSizeMultiplier={compact ? 1 : undefined}
         style={{
           fontFamily: fonts.display,
           fontSize: compact ? 26 : 32,
@@ -190,7 +191,7 @@ export function Avatar({
   tone?: string;
 }) {
   return (
-    <UI.Inline className={`avatar ${tone}`} aria-hidden={true}>
+    <UI.Inline className={`avatar ${tone}`} aria-hidden={true} maxFontSizeMultiplier={1}>
       {name
         .replace(/\([^)]*\)/g, "")
         .trim()

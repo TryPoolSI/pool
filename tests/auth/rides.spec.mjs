@@ -236,6 +236,8 @@ test("planning a fall-back ride requires explicit choices for its repeated hours
   const expectEmpty = async (group) => {
     await expect(group.getByRole("radio")).toHaveCount(2);
     await expect(group.getByRole("radio", { checked: true })).toHaveCount(0);
+    await expect(group.getByRole("radio", { name: "Earlier hour" })).toHaveAttribute("tabindex", "0");
+    await expect(group.getByRole("radio", { name: "Later hour" })).toHaveAttribute("tabindex", "-1");
   };
 
   try {
@@ -272,8 +274,11 @@ test("planning a fall-back ride requires explicit choices for its repeated hours
     await expectEmpty(pickupHour);
     await expectEmpty(dropoffHour);
     expect(createCalls).toBe(1);
-    await pickupHour.getByRole("radio", { name: "Later hour" }).click();
-    await dropoffHour.getByRole("radio", { name: "Earlier hour" }).click();
+    await pickupHour.getByRole("radio", { name: "Earlier hour" }).press("ArrowRight");
+    await expect(pickupHour.getByRole("radio", { name: "Later hour" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(dropoffHour.getByRole("radio", { name: "Earlier hour" })).toBeFocused();
+    await page.keyboard.press("Space");
     await create.click();
     await expect(alert).toHaveText("Drop-off has to be after pickup.");
     await expect(pickupHour.getByRole("radio", { name: "Later hour" })).toBeChecked();

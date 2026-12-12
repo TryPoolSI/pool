@@ -10,6 +10,7 @@ import {
   useAccountDetails,
 } from "@/services/account-details";
 import { requestEmailChange } from "@/services/auth";
+import { notificationSettingsPath } from "@/lib/notifications";
 import { useSession } from "@/services/session";
 import { FamilyMembershipStatus } from "../family-membership-status";
 import { PersonalCodeCard } from "../personal-code-card";
@@ -209,6 +210,11 @@ export default function Account() {
           </Link>
         </UI.Section>
       ) : null}
+
+      <UI.Section style={cardStyle}>
+        <UI.Heading2>Notifications</UI.Heading2>
+        <Link className="text-link" href={notificationSettingsPath}>Notification settings</Link>
+      </UI.Section>
 
       <PersonalCodeCard />
     </>

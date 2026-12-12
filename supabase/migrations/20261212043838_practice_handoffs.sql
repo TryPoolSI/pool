@@ -924,6 +924,19 @@ language sql security definer set search_path = '' as $$
   order by r.id, rr.child_id
 $$;
 
+create function pool_private.practice_replan_rides(p_after_id uuid, p_limit integer, p_now timestamptz)
+returns setof public.rides language sql stable set search_path = '' as $$
+  select r.*
+  from public.rides r where r.cancelled_at is null and r.ends_at > p_now
+    and (p_after_id is null or r.id > p_after_id) and not exists(select 1 from public.ride_trips t where t.ride_id = r.id)
+    and exists(select 1 from public.ride_handoffs h
+      join public.ride_handoff_requests q on q.id = h.external_request_id
+      join public.ride_riders rr on rr.ride_id = h.ride_id and rr.child_id = h.child_id
+      where h.ride_id = r.id and pool_private.participates(r.id, h.family_id)
+        and pool_private.practice_arrangement(r, rr, h, q, false, p_now) not in ('pending', 'accepted'))
+  order by r.id limit p_limit
+$$;
+
 create function pool_private.my_handoff_replans(p_after_id uuid, p_limit integer)
 returns table(ride_id uuid, pickup_summary text, destination_summary text, starts_at timestamptz,
   ends_at timestamptz, timezone text, direction text, revision integer, circle_id uuid)
@@ -934,14 +947,8 @@ begin
   perform pool_private.require_actor();
   if p_limit is null or p_limit not between 1 and 100 then raise exception 'validation' using errcode = 'PT400'; end if;
   return query select r.id, r.pickup_summary, r.destination_summary, r.starts_at, r.ends_at, r.timezone, r.direction, r.revision, r.circle_id
-  from public.rides r where r.cancelled_at is null and r.ends_at > observed_at
-    and (p_after_id is null or r.id > p_after_id) and not exists(select 1 from public.ride_trips t where t.ride_id = r.id)
-    and exists(select 1 from public.ride_handoffs h
-      join public.ride_handoff_requests q on q.id = h.external_request_id
-      join public.ride_riders rr on rr.ride_id = h.ride_id and rr.child_id = h.child_id
-      where h.ride_id = r.id and pool_private.participates(r.id, h.family_id)
-        and pool_private.practice_arrangement(r, rr, h, q, false, observed_at) not in ('pending', 'accepted'))
-  order by r.id limit p_limit;
+  from pool_private.practice_replan_rides(p_after_id, p_limit, observed_at) r
+  order by r.id;
 end $$;
 
 create or replace function pool_private.trip_attention(p_after_id uuid, p_limit integer)
@@ -977,6 +984,7 @@ revoke all on function pool_private.practice_eligible(public.rides, public.ride_
 revoke all on function pool_private.practice_terms(public.rides) from public, anon, authenticated;
 revoke all on function pool_private.practice_arrangement(public.rides, public.ride_riders, public.ride_handoffs, public.ride_handoff_requests, boolean, timestamptz) from public, anon, authenticated;
 revoke all on function pool_private.practice_can_request(public.rides, public.ride_riders, boolean, timestamptz) from public, anon, authenticated;
+revoke all on function pool_private.practice_replan_rides(uuid, integer, timestamptz) from public, anon, authenticated;
 revoke all on function pool_private.close_practice_requests(uuid[], text) from public, anon, authenticated;
 revoke all on function pool_private.practice_ride_families(uuid, uuid) from public, anon, authenticated;
 create function public.handoff_settings(p_family_id uuid) returns table(circle_id uuid, circle_name text, available boolean, availability_version integer, adults jsonb)
@@ -1089,3 +1097,91 @@ revoke all on function public.my_handoff_replans(uuid, integer) from public, ano
 grant execute on function public.my_handoff_replans(uuid, integer) to authenticated;
 revoke all on function pool_private.my_handoff_replans(uuid, integer) from public, anon, authenticated;
 grant execute on function pool_private.my_handoff_replans(uuid, integer) to authenticated;
+
+-- Notification prompts use the same arrangement check as first pickup.
+create function pool_private.notification_handoff_arrangements(p_ride uuid, p_now timestamptz)
+returns table(child_id uuid, family_id uuid, status text, arrangement text, is_external boolean)
+language sql stable set search_path = '' as $$
+  select rr.child_id, rr.family_id, h.status,
+    pool_private.practice_arrangement(r, rr, h, q, false, p_now), h.recipient_kind = 'external'
+  from public.rides r
+  join public.ride_riders rr on rr.ride_id = r.id
+  left join public.ride_handoffs h on h.ride_id = rr.ride_id and h.child_id = rr.child_id
+  left join public.ride_handoff_requests q on q.id = h.external_request_id
+  where r.id = p_ride
+$$;
+
+revoke all on function pool_private.notification_handoff_arrangements(uuid, timestamptz) from public, anon, authenticated;
+
+create or replace function pool_private.notification_missing_guardians(p_ride uuid)
+returns table(child_id uuid, family_id uuid)
+language sql stable set search_path = '' as $$
+  select h.child_id, h.family_id
+  from pool_private.notification_handoff_arrangements(p_ride, statement_timestamp()) h
+  where h.status is distinct from 'scheduled' or h.arrangement not in ('guardian', 'pending', 'accepted')
+$$;
+
+create or replace function pool_private.notification_ready_for_pickup(p_ride uuid, p_assignment uuid) returns boolean
+language sql stable set search_path = '' as $$
+  select exists (
+    select from public.rides r join public.driver_assignments a on a.ride_id = r.id
+    join public.driver_proposals p on p.id = a.proposal_id join public.vehicles v on v.id = a.vehicle_id
+    where r.id = p_ride and a.id = p_assignment and a.released_at is null
+      and r.cancelled_at is null and r.revision = a.ride_revision and p.status = 'confirmed'
+      and jsonb_array_length(p.roster) > 0 and p.roster = pool_private.ride_roster(r.id)
+      and pool_private.driver_is_member(r.circle_id, p.driver_family_id, a.driver_id)
+      and v.driver_id = a.driver_id and v.version = a.vehicle_version and v.retired_at is null
+      and p.accepted_at is not null and p.restraints_confirmed and p.available_seats between jsonb_array_length(p.roster) and v.passenger_seats
+      and not exists (select from public.ride_families rf where rf.ride_id = r.id and rf.status = 'joined'
+        and not pool_private.ride_family_active(rf.circle_id, rf.family_id))
+      and not exists (
+        select from pool_private.notification_handoff_arrangements(r.id, statement_timestamp()) h
+        where h.status is distinct from 'scheduled' or h.arrangement not in ('guardian', 'accepted')
+          or (h.is_external and statement_timestamp() >= r.ends_at))
+      and not exists (select from public.ride_trips t join public.driver_assignments other on other.id = t.assignment_id
+        where t.completed_at is null and (other.driver_id = a.driver_id or other.vehicle_id = a.vehicle_id)))
+$$;
+
+create or replace function pool_private.notification_summary() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_actor uuid := pool_private.require_actor();
+  v_now timestamptz := clock_timestamp();
+  v_row pool_private.notification_preferences_store;
+  v_settings jsonb;
+  v_summary jsonb;
+begin
+  select * into v_row from pool_private.notification_preferences_store where user_id = v_actor;
+  v_settings := pool_private.notification_defaults() || coalesce(v_row.settings,'{}');
+  with action_cards as materialized (
+    select * from pool_private.notification_action_cards(v_actor,v_now,v_settings)
+  ), actions as (
+    select count(*) filter (where a.on_card) as action_count, count(*) filter (where a.invitation) as invitation_count
+    from action_cards a
+  ), waiting_rides as (
+    select a.key from action_cards a where a.home_reply
+    union
+    select 'ride/' || task.ride_id
+    from pool_private.practice_recipient_rows(v_actor, null, null, null, true) task
+    where task.can_answer or task.can_confirm
+    union
+    select 'ride/' || r.id from pool_private.practice_replan_rides(null, null, v_now) r
+  ), updates as materialized (
+    select * from pool_private.notification_update_cards(v_actor,v_now,v_settings,coalesce(v_row.read_through,'{}')) u where u.on_card
+  ), home as (
+    select u.* from updates u join public.rides r on r.id = (u.payload->>'ride_id')::uuid
+    where u.home and (u.payload->>'can_open_ride')::boolean and r.cancelled_at is null and r.ends_at > v_now
+      and u.occurred_at >= v_now - interval '72 hours'
+      and not exists (select from public.ride_trips t where t.ride_id = r.id and t.completed_at is not null)
+    order by u.occurred_at desc,u.key desc limit 5
+  ), delivered as (
+    insert into pool_private.notification_deliveries(user_id,version,source_keys,occurred_at)
+    select v_actor,version,source_keys,occurred_at from home order by version
+    on conflict do nothing
+  )
+  select to_jsonb(actions) || jsonb_build_object('home_reply_count',(select count(*) from waiting_rides),
+    'unread_count',(select count(*) from updates where unread),
+    'home_updates',coalesce((select jsonb_agg(payload order by occurred_at desc,key desc) from home),'[]'))
+  into v_summary from actions;
+  return v_summary;
+end $$;

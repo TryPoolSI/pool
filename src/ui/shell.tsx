@@ -29,6 +29,8 @@ import { ACCOUNT_PATH } from "@/lib/auth/paths";
 import { useSession } from "@/services/session";
 import { familyPath, useActiveFamily } from "@/services/active-family";
 import { queryClient } from "@/services/cache";
+import { useNotificationSummary } from "@/services/notifications";
+import { notificationBadge, notificationPath, notificationSettingsPath } from "@/lib/notifications";
 import { useLiveData } from "@/services/live";
 import { Brand, Avatar } from "@/features/app/presentation";
 import { AuthForm } from "@/features/auth/auth-form";
@@ -60,6 +62,8 @@ const destinations: Destination[] = [
   ["/app/schedule", "Schedule", "calendar"],
   ["/app/driving", "Driving", "car"],
 ];
+const notificationDestination: Destination = [notificationPath, "Notifications", "bell"];
+const desktopDestinations = [...destinations, notificationDestination];
 const setup: Destination[] = [
   ["/app/vehicles", "Cars", "car-side"],
   ["/app/invitations", "Invitations", "mail"],
@@ -88,6 +92,27 @@ const shellStyles = StyleSheet.create({
     paddingVertical: 0,
     borderRadius: radius.full,
   },
+  bell: {
+    minWidth: compactHeight,
+    minHeight: compactHeight,
+    paddingHorizontal: spacing.sm,
+    alignSelf: "center",
+    borderRadius: radius.full,
+  },
+  bellCount: {
+    backgroundColor: colors.sun,
+    color: colors.ink,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 1,
+    fontWeight: "700",
+    borderRadius: radius.full,
+  },
+  bellDot: {
+    backgroundColor: colors.blue,
+    width: spacing.sm,
+    height: spacing.sm,
+    borderRadius: radius.full,
+  },
   sheetRow: {
     justifyContent: "flex-start",
     alignSelf: "stretch",
@@ -104,10 +129,12 @@ function NavigationItem({
   destination: [href, label, icon],
   current,
   variant,
+  badge,
 }: {
   destination: Destination;
   current: boolean;
   variant: "sidebar" | "tab" | "sheet";
+  badge?: ReturnType<typeof notificationBadge>;
 }) {
   const color =
     variant === "sheet" ? colors.ink : current ? colors.blue : colors.muted;
@@ -121,6 +148,7 @@ function NavigationItem({
   return (
     <Link
       href={href}
+      aria-label={badge?.label}
       aria-current={current ? "page" : undefined}
       className="button plain"
       style={[
@@ -135,6 +163,7 @@ function NavigationItem({
       <Icon name={icon} size={variant === "tab" ? 22 : 20} color={color} />
       <Text
         numberOfLines={1}
+        maxFontSizeMultiplier={variant === "tab" ? 1 : undefined}
         style={[
           styles.text,
           variant === "tab"
@@ -145,11 +174,26 @@ function NavigationItem({
       >
         {label}
       </Text>
+      {badge && <BellIndicator badge={badge} />}
       {variant === "sheet" && (
         <Icon name="chevron-right" size={18} color={colors.muted} />
       )}
     </Link>
   );
+}
+
+function BellIndicator({ badge }: { badge: ReturnType<typeof notificationBadge> }) {
+  if (badge.count)
+    return (
+      <Text
+        aria-hidden
+        allowFontScaling={false}
+        style={[styles.text, styles.caption, shellStyles.bellCount]}
+      >
+        {badge.count}
+      </Text>
+    );
+  return badge.dot ? <View aria-hidden style={shellStyles.bellDot} /> : null;
 }
 
 // "You": the account sheet. On a phone it also holds the setup destinations
@@ -220,6 +264,7 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
   const content = useRef<ScrollViewInstance>(null);
   const [contentAnchors] = useState(() => ({ scroll: content, rows: new Map<string, ComponentRef<typeof View>>() }));
   useLiveData();
+  const badge = notificationBadge(useNotificationSummary());
   useEffect(() => {
     content.current?.scrollTo({ y: 0, animated: false });
   }, [pathname]);
@@ -250,7 +295,14 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
     : setup;
   const detail =
     pathname === ACCOUNT_PATH ||
+    pathname === notificationPath ||
+    pathname === notificationSettingsPath ||
     /^\/app\/(families|circles|rides|handoffs)\//.test(pathname);
+  const backPath = pathname.startsWith("/app/handoffs/")
+    ? "/app/attention"
+    : pathname === notificationSettingsPath
+      ? notificationPath
+      : homePath;
   const tabBottom = Math.max(insets.bottom, spacing.md);
   // From the Schedule, the plan button carries the day being looked at.
   const { date } = useGlobalSearchParams<{ date?: string }>();
@@ -295,11 +347,12 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
               accessibilityLabel="Application"
               style={{ gap: spacing.xs }}
             >
-              {destinations.map((destination) => (
+              {desktopDestinations.map((destination) => (
                 <NavigationItem
                   key={destination[0]}
                   destination={destination}
-                  current={pathname === destination[0]}
+                  current={pathname === destination[0] || (destination[0] === notificationPath && pathname === notificationSettingsPath)}
+                  badge={destination[0] === notificationPath ? badge : undefined}
                   variant="sidebar"
                 />
               ))}
@@ -447,7 +500,7 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
                     onPress={() =>
                       router.canGoBack()
                         ? router.back()
-                        : router.replace(pathname.startsWith("/app/handoffs/") ? "/app/attention" : homePath)
+                        : router.replace(backPath)
                     }
                     style={({ pressed }) => [
                       styles.button,
@@ -465,6 +518,16 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
                     <Brand compact />
                   </Link>
                 </View>
+                <Link
+                  href={notificationPath}
+                  className="button plain"
+                  aria-label={badge.label}
+                  aria-current={pathname === notificationPath ? "page" : undefined}
+                  style={shellStyles.bell}
+                >
+                  <Icon name="bell" size={22} />
+                  <BellIndicator badge={badge} />
+                </Link>
                 <AccountSheet
                   name={name}
                   email={user?.email}

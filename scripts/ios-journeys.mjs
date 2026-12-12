@@ -162,12 +162,28 @@ export async function nativeJourneys({ device, run, directory }) {
   ];
   // A ride's rare actions sit behind "More" (src/features/app/disclosure.tsx).
   // It stays open while the ride is on screen, so it is tapped only when closed.
+  const more = { id: "disclosure-toggle", text: "^More$" };
   const expandMore = {
     runFlow: {
       when: { notVisible: { text: "Use a different car" } },
-      commands: reach(tap("More")),
+      commands: [
+        {
+          scrollUntilVisible: {
+            element: more,
+            direction: "DOWN",
+            centerElement: true,
+          },
+        },
+        { tapOn: more },
+      ],
     },
   };
+  const revealDriverCar = (name) => ({
+    scrollUntilVisible: {
+      element: { text: `^${escape(name)}$` },
+      direction: "UP",
+    },
+  });
   const signInWith = (email, password) => [
     ...input("Email address", email),
     ...input("Password", password),
@@ -301,9 +317,76 @@ export async function nativeJourneys({ device, run, directory }) {
     // An account without a family lands on the welcome form, already open
     // (src/features/app/welcome/page.tsx).
     see("Welcome to Pool"),
+    press({ text: "^Notifications, 0 actions needed, 0 unread updates$" }),
+    see("You’re all caught up."),
+    see("There are no recent updates."),
+    press("Notification settings"),
+    see("Family and circle invitations"),
+  ]);
+  const contentSize = run("xcrun", ["simctl", "ui", device, "content_size"], {
+    encoding: "utf8",
+    stdio: "pipe",
+  }).trim();
+  try {
+    run("xcrun", ["simctl", "ui", device, "content_size", "accessibility-extra-extra-large"]);
+    const quiet = { text: "^Family and circle invitations, Quiet$" };
+    const belowHeader = { ...quiet, below: { text: "^Go back$" } };
+    flow([
+      {
+        scrollUntilVisible: {
+          element: quiet,
+          direction: "DOWN",
+          timeout: 30000,
+        },
+      },
+      // Maestro can find a radio underneath the fixed header. Bring it into
+      // the content area before tapping it and verify the selection.
+      {
+        runFlow: {
+          when: { notVisible: belowHeader },
+          commands: [
+            { swipe: { start: "62%, 30%", end: "62%, 60%", duration: 600 } },
+          ],
+        },
+      },
+      press(belowHeader),
+      {
+        assertVisible: {
+          text: "^radio button, checked$",
+          below: { text: "^Family and circle invitations, On$" },
+          above: { text: "^Family and circle invitations, Off$" },
+        },
+      },
+      {
+        scrollUntilVisible: {
+          element: { text: "^Save$" },
+          direction: "DOWN",
+          speed: 85,
+          timeout: 90000,
+        },
+      },
+      press("Save"),
+      see("Notification settings saved."),
+    ]);
+  } finally {
+    run("xcrun", ["simctl", "ui", device, "content_size", contentSize]);
+  }
+  flow([
+    press("Go back"),
+    see("Needs you"),
+    press("Go back"),
+    see("Welcome to Pool"),
     { assertVisible: "Join with an invitation code or link" },
-    ...input("Your name", "Native guardian"),
-    ...input("Family name", "Native family"),
+    {
+      retry: {
+        maxRetries: 1,
+        // Re-enter both drafts if Maestro misses focus after navigation or blur.
+        commands: [
+          ...input("Your name", "Native guardian"),
+          ...input("Family name", "Native family"),
+        ],
+      },
+    },
     { assertVisible: { id: "field-name", text: "Native family" } },
     tap("Create family"),
     // A created family opens by itself; there is no "Open saved membership".
@@ -485,6 +568,7 @@ export async function nativeJourneys({ device, run, directory }) {
       open(`/app/circles/${circle}`),
       see("Native circle"),
       press("Invite a family"),
+      press({ text: "^Email$" }),
       ...input("Their email", web.email, true),
       press("Create invitation"),
       see(
@@ -559,14 +643,13 @@ export async function nativeJourneys({ device, run, directory }) {
       { assertVisible: "No driver yet" },
       { assertVisible: "Ask someone else" },
     ]);
-    const ride = (
-      await observer
-        .from("rides")
-        .select("id")
-        .eq("family_id", ownFamily)
-        .single()
-    ).data.id;
-    const ridePath = `/app/rides/${ride}`;
+    const { data: ride, error: rideError } = await observer
+      .from("rides")
+      .select("id")
+      .eq("creator_family_id", ownFamily)
+      .single();
+    assert.ifError(rideError);
+    const ridePath = `/app/rides/${ride.id}`;
     await visit(web.page, ridePath);
     // A family's only child starts chosen.
     await expect(
@@ -614,6 +697,7 @@ export async function nativeJourneys({ device, run, directory }) {
       // The car just added is the one offered.
       press("Use the Native alternate"),
       toast("Car changed"),
+      revealDriverCar("Native alternate"),
       see("Native alternate"),
       { assertVisible: "You’re driving" },
       { assertNotVisible: "You asked to switch.*" },
@@ -635,6 +719,7 @@ export async function nativeJourneys({ device, run, directory }) {
       tap("Use a different car"),
       press("Use the Native van"),
       toast("Car changed"),
+      revealDriverCar("Native van"),
       see("Native van"),
       { assertNotVisible: "You asked to switch.*" },
       { assertVisible: "You’re driving" },
@@ -707,7 +792,9 @@ export async function nativeJourneys({ device, run, directory }) {
     // The invited family answers on the phone. It sees who is driving before
     // it joins, and joining late keeps the driver: nobody approves anyone.
     flow([
-      open(soonPath),
+      open("/app/notifications"),
+      see("Decide whether your children are riding"),
+      press({ text: "^Open ride$", index: 0 }),
       see(escape(soonTitle)),
       see("Are your children joining this ride\\?"),
       { assertVisible: "Invited" },
@@ -721,12 +808,30 @@ export async function nativeJourneys({ device, run, directory }) {
       },
       tap("Join ride"),
       toast("You’re in"),
+      {
+        scrollUntilVisible: {
+          element: { text: "^Covered$" },
+          direction: "UP",
+          centerElement: true,
+        },
+      },
       see("Web guardian is driving"),
       { assertVisible: "Covered" },
       // Joining named this guardian to meet their child
       // (src/services/meet-riders.ts, src/features/app/handoff-panel.tsx).
+      {
+        scrollUntilVisible: {
+          element: { text: "^Who meets Native child\\?$" },
+          direction: "DOWN",
+          centerElement: true,
+        },
+      },
       see("Who meets Native child\\?"),
       { assertVisible: "You" },
+      open("/app/notifications"),
+      see("Web is driving"),
+      tap("Mark all updates read"),
+      { extendedWaitUntil: { notVisible: "Mark all updates read", timeout: 30000 } },
     ]);
     await refresh(web.page);
     for (const name of ["Native child", "Web child"]) {
@@ -758,14 +863,19 @@ export async function nativeJourneys({ device, run, directory }) {
     await web.page
       .getByText("Every child was handed off.", { exact: true })
       .waitFor();
+    const completedTrip = {
+      scrollUntilVisible: {
+        element: { text: "^Every child was handed off\\.$" },
+        direction: "DOWN",
+      },
+    };
     flow([
       "stopApp",
       "launchApp",
       open(soonPath),
-      // Was "Ride completed — every child’s handoff is confirmed."
-      see("Every child was handed off."),
-      { assertVisible: "Completed" },
+      see("Completed"),
       { assertVisible: "Web guardian drove" },
+      completedTrip,
       { takeScreenshot: "pool-ios-completed" },
     ]);
     const invitee = await account(configuredBrowser, "native-invitee");
@@ -780,16 +890,16 @@ export async function nativeJourneys({ device, run, directory }) {
         see("You’re signed out."),
         open(soonPath),
         ...signInWith(email, password),
-        see("Every child was handed off."),
+        completedTrip,
         press("Account"),
         press("Sign out"),
         see("You’re signed out."),
-        tap("Have an invitation link?"),
+        tap("Have an invitation code or link?"),
         { tapOn: { id: "field-invitation_link" } },
         { setClipboard: guardianLink },
         "pasteText",
         { pressKey: "enter" },
-        tap("Use invitation link"),
+        tap("Use invitation"),
         ...signInWith(invitee.email, browserPassword),
         // The remembered link is checked as soon as the adult is signed in.
         see("Join family: Web family"),

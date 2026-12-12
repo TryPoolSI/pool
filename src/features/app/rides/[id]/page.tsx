@@ -135,6 +135,7 @@ async function loadRideDetail({
       status.is_driver &&
       !status.cancelled_at &&
       !started;
+    const carChange = asked && status.is_current_driver;
     const more = driverOptions(status, {
       started,
       upcoming: Date.parse(status.starts_at) > now,
@@ -151,6 +152,7 @@ async function loadRideDetail({
           revision={status.ride_revision}
           timezone={status.timezone}
           isDriver={status.is_current_driver}
+          secondary={asked}
           cancelled={Boolean(status.cancelled_at)}
           started={started}
           completed={completed}
@@ -233,15 +235,17 @@ async function loadRideDetail({
           {asked ? (
             <NextStep
               title={
-                status.coverage === "confirmed"
-                  ? "Can you take over driving?"
-                  : "Can you drive this ride?"
+                carChange
+                  ? "Finish your car change"
+                  : status.coverage === "confirmed"
+                    ? "Can you take over driving?"
+                    : "Can you drive this ride?"
               }
             >
               <UI.Paragraph style={plain}>
                 {driverRequestLine(status)}
               </UI.Paragraph>
-              <DriverReply status={status} />
+              <DriverReply status={status} carChange={carChange} />
             </NextStep>
           ) : (
             <UI.Paragraph style={{ marginTop: 0 }}>
@@ -601,6 +605,15 @@ const RideDetail = createScreen(
             tone="quiet"
             after="toast"
           />
+          {asked && status && (
+            <View style={{ marginTop: spacing.md }}>
+              <UI.Heading3>
+                {carChange ? "Finish your car change" : takeover ? "Can you take over driving?" : "Can you drive this ride?"}
+              </UI.Heading3>
+              <UI.Paragraph style={[plain, { color: colors.ink }]}>{driverRequestLine(status)}</UI.Paragraph>
+              <DriverReply status={status} carChange={carChange} secondary />
+            </View>
+          )}
         </NextStep>
       ) : asked && status ? (
         <NextStep
@@ -813,6 +826,7 @@ const RideDetail = createScreen(
         practiceRide={{ circleId: offer.circle_id, destination: exact.destination,
           destinationSummary: offer.destination_summary, startsAt: offer.starts_at, endsAt: offer.ends_at }}
         isDriver={Boolean(status?.is_current_driver)}
+        secondary={Boolean(step)}
         cancelled={cancelled}
         started={started}
         completed={completed}

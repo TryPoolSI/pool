@@ -288,6 +288,14 @@ export async function practiceHandoffPermissionTests(status, sql) {
   }
   await denies(b, "ride_map_snapshot", { p_ride_id: ride.ride }, "PT404");
   const originalProposal = await confirmDriver(ride);
+  const duties = async (person) =>
+    (await ok(person, "notifications", { p_section: "actions" })).items
+      .find((item) => item.ride_id === ride.ride)?.responsibilities
+      .map((duty) => duty.kind) ?? [];
+  assert.deepEqual(await duties(a), []);
+  assert.deepEqual(await duties(d), []);
+  assert.equal((await ok(b, "notification_summary")).home_reply_count, 1);
+  assert.equal((await ok(bGuardian, "notification_summary")).home_reply_count, 0);
   assert.equal(
     await ok(a, "request_handoff", request),
     1,
@@ -325,6 +333,9 @@ export async function practiceHandoffPermissionTests(status, sql) {
   sql(`update auth.users set banned_until = null where id = '${b.id}'`);
   assert.equal(await ok(b, "respond_handoff", accept), "accepted");
   assert.equal(await ok(b, "respond_handoff", accept), "accepted");
+  assert.deepEqual(await duties(a), []);
+  assert.deepEqual(await duties(d), ["confirm_pickup"]);
+  assert.equal((await ok(b, "notification_summary")).home_reply_count, 0);
   await denies(
     b,
     "respond_handoff",

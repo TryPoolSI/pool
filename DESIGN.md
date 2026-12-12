@@ -371,7 +371,10 @@ Everything else is **announced, not approved**: who is driving and in which car,
 - Shared data refreshes by itself: when the app returns to the foreground and every 20 seconds while visible (`src/services/live.ts`). Pull-to-refresh exists on iOS as a habit, not a need. There is no "Refresh" button.
 - A refresh never clears what is on screen or a draft in a form.
 - A notice about someone else's change says what changed and whether this person must act.
-- Changes other people made to a ride you are on appear under "What changed" on Home for three days: one line each, naming the person or family, linking to the ride. Pool sends no push notifications or email about rides yet; this list is the announcement.
+- Notifications leads with **Needs you**, then **Updates**. An action card groups the adult’s responsibilities for a ride and opens the authoritative workflow. Updates use explicit unread text and a **Mark read** action when there is no authorized destination.
+- The bell sits beside the phone avatar. The desktop Application sidebar adds Notifications after Driving. A sun badge with ink text shows distinct actionable cards, or a blue dot shows unread updates when there are no action cards. Its accessible name includes both counts.
+- Home keeps **What changed** as a short preview of eligible announcements from the past three days. Opening one from Home or Notifications marks that version read.
+- Settings use the shared On, Quiet and Off radio choices and stack them when the available width or text scale requires it. Keep drafts during refresh and conflicts. [Notification inventory and settings](docs/notifications.md)
 
 ### Setup without dead ends
 - If a task needs something that does not exist yet (a child, a vehicle), offer to add it right there in a sheet and return to the task with it selected. Do not send the person to another screen.
@@ -418,7 +421,7 @@ Voice: a calm, capable friend. Plain, direct, short.
 | A ride's badge and "who does what" line | `rideSummary()` | `src/lib/ride-state.ts` |
 | Ride times | `rideWhen()`, `rideClockRange()`, `rideTime()` | `src/lib/rides.ts` |
 | Offering to drive | `HomeDriverOffer` | `src/features/app/home-driver-offer.tsx` |
-| Telling families what changed on their rides | `RideUpdates` (RPC `ride_updates`) | `src/features/app/ride-updates.tsx` |
+| Telling families what changed on their rides | `RideUpdates` (RPC `notification_summary`) | `src/features/app/ride-updates.tsx` |
 | Who meets a child by default | `meetOwnRiders()` | `src/services/meet-riders.ts` |
 | Adding a child or car without leaving the task | `AddChildSheet`, `AddVehicleForm` | `src/features/app/ride-form.tsx`, `driver-form.tsx` |
 | Keeping data current | `useLiveData()` (mounted once in the shell) | `src/services/live.ts` |
