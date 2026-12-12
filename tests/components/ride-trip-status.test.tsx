@@ -106,6 +106,7 @@ function fixture() {
     ride_riders: riders,
     family_members: guardians,
     profiles,
+    handoff_statuses: [],
     ride_handoffs: [
       handoff("ada", "scheduled"),
       handoff("cal", "scheduled", "cal-adult"),

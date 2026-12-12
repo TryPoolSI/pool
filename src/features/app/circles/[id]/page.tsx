@@ -18,6 +18,7 @@ import {
   MembershipForm,
 } from "../../membership-form";
 import { InvitationList } from "../../invitation-list";
+import { PracticeSettingsLink } from "../../handoffs/settings";
 
 async function loadCirclePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -73,6 +74,7 @@ function Circle({ id, currentCircle, roster, owned, coordinator }: CircleModel) 
       <PageHeading title={currentCircle.name}>
         A circle is the group of families you share rides with.
       </PageHeading>
+      <PracticeSettingsLink familyId={mine?.id} circleId={id} />
       <UI.Section>
         <UI.Box className="section-head">
           <UI.Heading2 style={{ marginBottom: 0 }}>Families</UI.Heading2>

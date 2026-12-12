@@ -6,6 +6,7 @@ import type { DriverStatus } from "@/lib/drivers";
 import { createClient } from "@/lib/supabase/client";
 import { rideTimeShort, type RideOffer } from "@/lib/rides";
 import { rideSummary } from "@/lib/ride-state";
+import { loadPracticeReplans, loadPracticeTasks } from "@/services/practice-handoffs";
 import { useSession } from "@/services/session";
 import { colors, spacing, styles } from "@/ui/styles";
 import { EmptyState, Icon } from "./presentation";
@@ -62,23 +63,43 @@ async function loadWaiting(
   from: string,
   until: string,
 ) {
-  const [inbox, receipts, invited] = await Promise.all([
-    client.rpc("driver_inbox", { p_pending_only: true, p_limit: 26 }),
-    client.rpc("pending_handoff_receipts").limit(26),
-    client
-      .rpc("ride_offers", { p_from: from, p_until: until })
-      .select("id")
-      .eq("status", "invited")
-      .is("cancelled_at", null)
-      .limit(26),
-  ]);
-  if (inbox.error || receipts.error || invited.error)
+  try {
+    const [inbox, receipts, invited, tasks, replans] = await Promise.all([
+      client.rpc("driver_inbox", { p_pending_only: true, p_limit: 26 }),
+      // These sources can return several items for one ride.
+      pageRideIds(async (offset) => client.rpc("pending_handoff_receipts")
+        .order("ride_id").range(offset, offset + pageSize - 1), (row) => row.ride_id),
+      pageRideIds(async (offset) => client.rpc("ride_offers", { p_from: from, p_until: until })
+        .select("id,family_id").eq("status", "invited").is("cancelled_at", null)
+        .order("id").order("family_id").range(offset, offset + pageSize - 1), (row) => row.id),
+      loadPracticeTasks(),
+      loadPracticeReplans(),
+    ]);
+    if (inbox.error) return null;
+    return new Set([
+      ...inbox.data.map((item) => item.ride_id),
+      ...receipts,
+      ...invited,
+      ...tasks.filter((task) => task.can_answer || task.can_confirm).map((task) => task.ride_id),
+      ...replans.map((item) => item.ride_id),
+    ]).size;
+  } catch {
     return null;
-  return new Set([
-    ...inbox.data.map((item) => item.ride_id),
-    ...receipts.data.map((item) => item.ride_id),
-    ...invited.data.map((item) => item.id),
-  ]).size;
+  }
+
+}
+
+async function pageRideIds<Row>(
+  load: (offset: number) => Promise<{ data: Row[] | null; error: unknown }>,
+  id: (row: Row) => string,
+) {
+  const ids = new Set<string>();
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await load(offset);
+    if (page.error || !page.data) throw new Error("Pool couldn’t load ride updates.");
+    for (const row of page.data) ids.add(id(row));
+    if (page.data.length < pageSize || ids.size > 25) return ids;
+  }
 }
 
 async function loadDriverCoverage() {
@@ -261,7 +282,7 @@ export function HomeDriverCoverage({
         <Banner
           tone="attention"
           icon="warning"
-          title={`${waiting > 25 ? "25+" : waiting} ${waiting === 1 ? "ride needs" : "rides need"} your reply`}
+          title={`${waiting > 25 ? "25+" : waiting} ${waiting === 1 ? "ride needs" : "rides need"} you`}
         >
           <Link className="button primary" href="/app/attention">
             See what’s waiting

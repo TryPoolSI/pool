@@ -174,7 +174,12 @@ beforeEach(() => {
         });
       },
     },
-    rpc,
+    rpc: (name: string, args: unknown) => {
+      const call = rpc(name, args);
+      if (name !== "handoff_statuses") return call;
+      const query = { order: () => query, range: () => call };
+      return query;
+    },
     from: (table: string) => {
       const rows =
         table === "vehicles"
