@@ -52,6 +52,16 @@ create table pool_private.notification_reads (
   primary key(user_id, source_key)
 );
 create index notification_reads_age on pool_private.notification_reads(occurred_at);
+-- A delivered version can outlive its grouping. Retain it until the newest
+-- occurrence in the card ages out of the notification history.
+create table pool_private.notification_deliveries (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  version text not null,
+  source_keys text[] not null,
+  occurred_at timestamptz not null,
+  primary key(user_id, version)
+);
+create index notification_deliveries_age on pool_private.notification_deliveries(occurred_at);
 create table pool_private.notification_snapshots (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -818,26 +828,31 @@ declare
   v_now timestamptz := clock_timestamp();
   v_row pool_private.notification_preferences_store;
   v_settings jsonb;
+  v_summary jsonb;
 begin
   select * into v_row from pool_private.notification_preferences_store where user_id = v_actor;
   v_settings := pool_private.notification_defaults() || coalesce(v_row.settings,'{}');
-  return (
-    with actions as (
-      select count(*) filter (where a.on_card) as action_count, count(*) filter (where a.invitation) as invitation_count,
-        count(*) filter (where a.home_reply) as home_reply_count
-      from pool_private.notification_action_cards(v_actor,v_now,v_settings) a
-    ), updates as materialized (
-      select * from pool_private.notification_update_cards(v_actor,v_now,v_settings,coalesce(v_row.read_through,'{}')) u where u.on_card
-    ), home as (
-      select u.* from updates u join public.rides r on r.id = (u.payload->>'ride_id')::uuid
-      where u.home and (u.payload->>'can_open_ride')::boolean and r.cancelled_at is null and r.ends_at > v_now
-        and u.occurred_at >= v_now - interval '72 hours'
-        and not exists (select from public.ride_trips t where t.ride_id = r.id and t.completed_at is not null)
-      order by u.occurred_at desc,u.key desc limit 5
-    )
-    select to_jsonb(actions) || jsonb_build_object('unread_count',(select count(*) from updates where unread),
-      'home_updates',coalesce((select jsonb_agg(payload order by occurred_at desc,key desc) from home),'[]'))
-    from actions);
+  with actions as (
+    select count(*) filter (where a.on_card) as action_count, count(*) filter (where a.invitation) as invitation_count,
+      count(*) filter (where a.home_reply) as home_reply_count
+    from pool_private.notification_action_cards(v_actor,v_now,v_settings) a
+  ), updates as materialized (
+    select * from pool_private.notification_update_cards(v_actor,v_now,v_settings,coalesce(v_row.read_through,'{}')) u where u.on_card
+  ), home as (
+    select u.* from updates u join public.rides r on r.id = (u.payload->>'ride_id')::uuid
+    where u.home and (u.payload->>'can_open_ride')::boolean and r.cancelled_at is null and r.ends_at > v_now
+      and u.occurred_at >= v_now - interval '72 hours'
+      and not exists (select from public.ride_trips t where t.ride_id = r.id and t.completed_at is not null)
+    order by u.occurred_at desc,u.key desc limit 5
+  ), delivered as (
+    insert into pool_private.notification_deliveries(user_id,version,source_keys,occurred_at)
+    select v_actor,version,source_keys,occurred_at from home order by version
+    on conflict do nothing
+  )
+  select to_jsonb(actions) || jsonb_build_object('unread_count',(select count(*) from updates where unread),
+    'home_updates',coalesce((select jsonb_agg(payload order by occurred_at desc,key desc) from home),'[]'))
+  into v_summary from actions;
+  return v_summary;
 end $$;
 
 create function pool_private.notifications(p_section text, p_cursor text, p_limit integer) returns jsonb
@@ -907,6 +922,10 @@ begin
       order by c.occurred_at desc,c.key desc limit p_limit + 1
     ), shown as (
       select * from page order by occurred_at desc,key desc limit p_limit
+    ), delivered as (
+      insert into pool_private.notification_deliveries(user_id,version,source_keys,occurred_at)
+      select v_actor,version,source_keys,occurred_at from shown order by version
+      on conflict do nothing
     )
     select t.total,t.digest,coalesce((select jsonb_agg(payload order by occurred_at desc,key desc) from shown),'[]'),
       case when (select count(*) from page) > p_limit then (
@@ -953,9 +972,9 @@ begin
     if not found then raise exception 'notification_snapshot_expired' using errcode = 'PT409'; end if;
   else
     select array_agg(distinct k) into v_sources
-    from pool_private.notification_update_cards(v_actor,v_now,v_settings,coalesce(v_row.read_through,'{}')) card
-    cross join unnest(card.source_keys) k
-    where card.version = any(p_keys);
+    from pool_private.notification_deliveries delivery
+    cross join unnest(delivery.source_keys) k
+    where delivery.user_id = v_actor and delivery.version = any(p_keys);
   end if;
   insert into pool_private.notification_reads(user_id,source_key,occurred_at)
   select v_actor,s.source_key,max(s.occurred_at)
@@ -1025,7 +1044,7 @@ create function public.pending_account_invitations_page(p_cursor text default nu
 language sql security invoker set search_path = '' as $$ select pool_private.pending_account_invitations_page(p_cursor,p_limit,p_target_id) $$;
 
 revoke all on pool_private.notification_preferences_store, pool_private.notification_periods, pool_private.notification_facts,
-  pool_private.notification_request_periods, pool_private.notification_reads, pool_private.notification_snapshots,
+  pool_private.notification_request_periods, pool_private.notification_reads, pool_private.notification_deliveries, pool_private.notification_snapshots,
   pool_private.notification_epoch, pool_private.notification_pending_invitations from public, anon, authenticated;
 revoke all on function pool_private.notification_membership_transition(), pool_private.notification_proposal_transition(),
   pool_private.notification_assignment_transition(), pool_private.notification_designation_transition(),
@@ -1054,6 +1073,7 @@ grant execute on function
 select cron.schedule('pool-notification-pruning','34 4 * * *',$$
   delete from pool_private.notification_facts where occurred_at <= clock_timestamp() - interval '30 days';
   delete from pool_private.notification_reads where occurred_at <= clock_timestamp() - interval '30 days';
+  delete from pool_private.notification_deliveries where occurred_at <= clock_timestamp() - interval '30 days';
   delete from pool_private.notification_snapshots where expires_at <= clock_timestamp();
   delete from pool_private.notification_request_periods binding using public.driver_proposals p
     where p.id = binding.proposal_id and p.closed_at <= clock_timestamp() - interval '30 days'

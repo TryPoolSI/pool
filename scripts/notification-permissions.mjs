@@ -111,12 +111,13 @@ export async function notificationPermissionTests(status, sql) {
     ["pending_account_invitations_page", {}],
   ])
     await denied(anon, name, args);
-  assert.equal(
-    sql(
-      "select has_table_privilege('authenticated','pool_private.notification_reads','select')",
-    ),
-    "f",
-  );
+  for (const table of ["notification_reads", "notification_deliveries"])
+    assert.equal(
+      sql(
+        `select has_table_privilege('authenticated','pool_private.${table}','select')`,
+      ),
+      "f",
+    );
   assert.equal(
     sql(
       "select has_function_privilege('authenticated','pool_private.notification_update_sources(uuid,timestamptz)','execute')",
@@ -364,14 +365,14 @@ export async function notificationPermissionTests(status, sql) {
         item.kind === "family_joined" && item.topic === "family_decisions",
     ),
   );
-  assert.deepEqual(
-    (await updates(b, ride)).map((item) => item.kind),
-    ["driver_set"],
+  const homeUpdate = (await rpc(b.db, "notification_summary")).home_updates.find(
+    (item) => item.kind === "driver_set" && item.ride_id === ride.ride,
   );
-  assert.ok(
-    (await rpc(b.db, "notification_summary")).home_updates.some(
-      (item) => item.kind === "driver_set" && item.ride_id === ride.ride,
-    ),
+  assert.ok(homeUpdate?.unread);
+  await rpc(b.db, "mark_notifications_read", { p_keys: [homeUpdate.version] });
+  assert.deepEqual(
+    (await updates(b, ride)).map(({ kind, unread }) => [kind, unread]),
+    [["driver_set", false]],
   );
   assert.ok(
     (await updates(d, ride)).some((item) => item.kind === "family_joined"),
@@ -600,8 +601,8 @@ export async function notificationPermissionTests(status, sql) {
   assert.deepEqual(await duties(candidate, vacant), []);
   assert.ok(pendingSwap.p_id);
 
-  // Only explicit trip actions change progress. A second sibling event creates
-  // a new unread version while the already acknowledged sibling stays read.
+  // The inbox can be stale when a sibling is picked up before the first
+  // card is opened. Only the account that received it can acknowledge it.
   const sibling = await rpc(b.db, "save_own_child", {
     p_id: crypto.randomUUID(),
     p_family_id: b.family,
@@ -658,10 +659,11 @@ export async function notificationPermissionTests(status, sql) {
   const firstSibling = (await updates(g, soon)).find(
     (item) => item.kind === "picked_up",
   );
-  await rpc(g.db, "mark_notifications_read", {
-    p_keys: [firstSibling.version],
-  });
   await step(d, "record_pickup", soon, sibling, 1);
+  for (const person of [g, b])
+    await rpc(person.db, "mark_notifications_read", {
+      p_keys: [firstSibling.version],
+    });
   const bothSiblings = (await updates(g, soon)).find(
     (item) => item.kind === "picked_up",
   );
@@ -672,6 +674,10 @@ export async function notificationPermissionTests(status, sql) {
   assert.equal(
     (await updates(g, soon)).find((item) => item.kind === "picked_up").unread,
     false,
+  );
+  assert.equal(
+    (await updates(b, soon)).find((item) => item.kind === "picked_up").unread,
+    true,
   );
   assert.deepEqual(await duties(b, soon), ["confirm_handoff"]);
 
@@ -795,7 +801,14 @@ export async function notificationPermissionTests(status, sql) {
     "select command from cron.job where jobname='pool-notification-pruning'",
   );
   assert.ok(prune);
+  sql(`update pool_private.notification_deliveries set occurred_at=clock_timestamp()-interval '31 days'
+    where user_id='${g.id}' and version='${firstSibling.version}'`);
   sql(prune);
+  assert.equal(
+    sql(`select count(*) from pool_private.notification_deliveries
+      where user_id='${g.id}' and version='${firstSibling.version}'`),
+    "0",
+  );
   assert.equal(
     sql(
       "select count(*) from pool_private.notification_facts where occurred_at <= clock_timestamp() - interval '30 days'",
