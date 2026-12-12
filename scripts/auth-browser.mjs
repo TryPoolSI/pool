@@ -36,6 +36,7 @@ import {
 } from "./replacement-permissions.mjs";
 import { migrationDatabaseTests } from "./migration-database-tests.mjs";
 import { familyVehiclePermissionTests } from "./family-vehicle-permissions.mjs";
+import { notificationPermissionTests, notificationUpgradeIdentity } from "./notification-permissions.mjs";
 import { rideMapPermissionTests } from "./ride-map-permissions.mjs";
 
 // No external URL/key options: this command can only use the fresh CLI project
@@ -300,12 +301,20 @@ try {
     status,
     readFileSync(migrationPath, "utf8"),
   );
+  const notificationMigration = "20261212000000_notifications.sql";
   cpSync("supabase/migrations", join(directory, "supabase/migrations"), {
     recursive: true,
+    filter: (path) => basename(path) !== notificationMigration,
   });
   disposableSupabase(["db", "push", "--local", ...args], {
     stdio: ["ignore", "inherit", "inherit"],
   });
+  const verifyNotifications = await notificationUpgradeIdentity(status);
+  copyFileSync(join("supabase/migrations", notificationMigration), join(directory, "supabase/migrations", notificationMigration));
+  disposableSupabase(["db", "push", "--local", ...args], {
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  await verifyNotifications();
   await verifyOneFamily();
   await verifyCompletedR7();
   await verifyR7();
@@ -407,6 +416,7 @@ try {
   await replacementPermissionTests(status, sql);
   await familyVehiclePermissionTests(status, sql);
   await rideMapPermissionTests(status, sql);
+  await notificationPermissionTests(status, sql);
   await migrationDatabaseTests(status, sql);
   console.log(
     `${focusedBrowser ? "R2 upgrade" : "Clean migrations and R2/R3/R4/R5/R6 upgrade"}, generated types and real-session permissions passed.`,

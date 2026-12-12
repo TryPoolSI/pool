@@ -716,6 +716,9 @@ isOneToOne: false
               "consumed_at": string,"created_at": string,"declined_at": string,"delivery_mode": string,"email": string,"expires_at": string,"id": string,"recipient_code_last4": string,"revoked_at": string
             }[]
                            },
+"mark_notifications_read":
+{ Args: { "p_keys"?: (string)[],"p_snapshot"?: string }; Returns: undefined
+                           },
 "my_pending_invitations":
 { Args: Record<PropertyKey, never>; Returns: {
               "created_at": string,"expires_at": string,"id": string,"inviter_name": string,"kind": string,"scope_name": string
@@ -724,8 +727,20 @@ isOneToOne: false
 "my_personal_code":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"notification_preferences":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"notification_summary":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"notifications":
+{ Args: { "p_cursor"?: string,"p_limit"?: number,"p_section": string }; Returns: Json
+                           },
 "offer_to_drive":
 { Args: { "p_available_seats": number,"p_family_id": string,"p_id": string,"p_restraints": boolean,"p_revision": number,"p_ride_id": string,"p_vehicle_id": string,"p_vehicle_version": number }; Returns: string
+                           },
+"pending_account_invitations_page":
+{ Args: { "p_cursor"?: string,"p_limit"?: number,"p_target_id"?: string }; Returns: Json
                            },
 "pending_family_consents":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -801,6 +816,9 @@ isOneToOne: false
 { Args: { "p_display_name": string,"p_home_address"?: string,"p_phone"?: string }; Returns: {
               "display_name": string,"home_address": string,"phone": string
             }[]
+                           },
+"save_notification_preferences":
+{ Args: { "p_settings": Json,"p_version": number }; Returns: Json
                            },
 "save_own_child":
 { Args: { "p_display_name": string,"p_family_id": string,"p_id": string,"p_revision": number,"p_seat_requirement": string }; Returns: string

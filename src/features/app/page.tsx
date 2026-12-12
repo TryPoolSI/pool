@@ -3,7 +3,7 @@ import * as UI from "@/ui/elements";
 import { createScreen } from "@/ui/remote";
 import Link from "@/ui/link";
 import { familyPath, useActiveFamily } from "@/services/active-family";
-import { usePendingAccountInvitations } from "@/services/invitations";
+import { useNotificationSummary } from "@/services/notifications";
 import { FamilyMembershipStatus } from "./family-membership-status";
 import { PageHeading, EmptyState, Icon } from "./presentation";
 import { colors } from "@/ui/styles";
@@ -37,8 +37,7 @@ const Home = createScreen(loadApplication, ({ circles }) => (
 
 function HomeContent({ circles }: { circles: { id: string; name: string }[] }) {
   const { data: family } = useActiveFamily();
-  const pendingInvitations = usePendingAccountInvitations();
-  const pendingCount = pendingInvitations.data?.length ?? 0;
+  const pendingCount = useNotificationSummary()?.invitation_count ?? 0;
   return (
     <>
       <PageHeading title="Home">{family?.name}</PageHeading>

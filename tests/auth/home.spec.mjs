@@ -212,8 +212,7 @@ test("Home shows joined rides without confirmed coverage across circles", async 
         ...memberDriver,
       });
 
-      // The list of joined rides and the count of rides waiting on this adult
-      // are separate reads of the same endpoint.
+      // Joined coverage can fail independently of the notification summary.
       const offers = (status) => (url) =>
         url.pathname.endsWith("/rest/v1/rpc/ride_offers") &&
         url.searchParams.get("status") === `eq.${status}`;
@@ -286,11 +285,13 @@ test("Home shows joined rides without confirmed coverage across circles", async 
       ).toBe(true);
 
       // If the waiting count cannot be read, the rides still show.
-      await page.route(offers("invited"), (route) => route.abort(), { times: 1 });
+      const summaryUrl = "**/rest/v1/rpc/notification_summary";
+      await page.route(summaryUrl, (route) => route.abort());
       await page.reload();
       await expect(rideLinks(page)).toHaveCount(3);
       await expect(waitingBanner(page)).toHaveCount(0);
       await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+      await page.unroute(summaryUrl);
 
       // The driver's yes sets the ride: no family has to approve.
       expect(

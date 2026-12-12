@@ -54,7 +54,9 @@ export function protectedReturnPath(
         ? ["family", "after_replacement"]
         : pathname === "/app/children"
           ? ["family"]
-          : [];
+          : pathname === INVITATIONS_PATH
+            ? ["invitation"]
+            : [];
   const query = new URLSearchParams();
   for (const name of names) {
     const value = params[name];

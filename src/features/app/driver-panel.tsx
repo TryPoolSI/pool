@@ -265,9 +265,11 @@ export function DriverSummary({
 export function DriverReply({
   status,
   carChange = false,
+  secondary = false,
 }: {
   status: DriverStatus;
   carChange?: boolean;
+  secondary?: boolean;
 }) {
   const needs = seatNeeds(status);
   const fields = {
@@ -301,6 +303,7 @@ export function DriverReply({
           ...(needs.length ? {} : { restraints: "yes" }),
         }}
         label={carChange ? "Yes, use this car" : "Yes, I’ll drive"}
+        secondary={secondary}
         after="toast"
       >
         {needs.length > 0 && (
