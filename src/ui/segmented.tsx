@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from "react-native";
+import type { KeyboardEvent } from "react";
+import { Platform, Pressable, Text, View, type ViewProps } from "react-native";
 import { tap } from "./haptics";
 import { colors, compactHeight, radius, styles } from "./styles";
 
@@ -10,6 +11,8 @@ export function Segmented({
   value,
   onChange,
   disabled = false,
+  stacked = false,
+  announceGroup = false,
   testID,
 }: {
   label: string;
@@ -17,16 +20,65 @@ export function Segmented({
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  stacked?: boolean;
+  announceGroup?: boolean;
   testID?: string;
 }) {
+  function select(next: string) {
+    if (next === value) return;
+    tap();
+    onChange(next);
+  }
+
+  function chooseWithKeyboard(event: KeyboardEvent<HTMLElement>) {
+    if (disabled) return;
+    const radios = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]'));
+    const current = radios.indexOf(event.target as HTMLElement);
+    if (current < 0) return;
+    let next = current;
+    switch (event.key) {
+      case "ArrowLeft":
+      case "ArrowUp":
+        next = (current + radios.length - 1) % radios.length;
+        break;
+      case "ArrowRight":
+      case "ArrowDown":
+        next = (current + 1) % radios.length;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = radios.length - 1;
+        break;
+      case " ":
+      case "Enter":
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    radios[next]?.focus();
+    select(options[next].value);
+  }
+
+  const keyboard: Pick<ViewProps, "onKeyDownCapture"> | undefined =
+    Platform.OS === "web"
+      ? {
+          // React Native Web supplies a DOM keyboard event to View.
+          onKeyDownCapture: (event) => chooseWithKeyboard(event as unknown as KeyboardEvent<HTMLElement>),
+        }
+      : undefined;
   return (
     <View
+      {...keyboard}
       testID={testID}
       role="radiogroup"
       accessibilityLabel={label}
       style={[
         {
-          flexDirection: "row",
+          flexDirection: stacked ? "column" : "row",
           backgroundColor: colors.tint,
           borderRadius: radius.md,
           padding: 3,
@@ -41,17 +93,14 @@ export function Segmented({
           <Pressable
             key={option.value}
             role="radio"
-            accessibilityLabel={option.label}
+            accessibilityLabel={announceGroup && Platform.OS !== "web" ? `${label}, ${option.label}` : option.label}
             aria-checked={selected}
             accessibilityState={{ checked: selected, disabled }}
             disabled={disabled}
-            onPress={() => {
-              if (selected) return;
-              tap();
-              onChange(option.value);
-            }}
+            tabIndex={Platform.OS === "web" ? (disabled || !selected ? -1 : 0) : undefined}
+            onPress={() => select(option.value)}
             style={{
-              flex: 1,
+              flex: stacked ? undefined : 1,
               minHeight: compactHeight,
               alignItems: "center",
               justifyContent: "center",
@@ -62,7 +111,7 @@ export function Segmented({
             }}
           >
             <Text
-              numberOfLines={1}
+              numberOfLines={stacked ? undefined : 1}
               style={[
                 styles.text,
                 {

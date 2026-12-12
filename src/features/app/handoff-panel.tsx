@@ -37,6 +37,7 @@ type HandoffQuery = {
 
 type HandoffPhase = {
   isDriver: boolean;
+  secondary?: boolean;
   cancelled: boolean;
   started: boolean;
   completed: boolean;
@@ -229,7 +230,7 @@ function HandoffPanelView({
   opensToday,
   orderedRiders,
 }: HandoffModel) {
-  const { started, completed, cancelled, isDriver } =
+  const { started, completed, cancelled, isDriver, secondary } =
     useContext(HandoffPhaseContext)!;
   // The panel may see progress before ride detail refreshes. That can lock
   // recipient changes, but only ride detail can grant the started-trip pickup.
@@ -298,7 +299,7 @@ function HandoffPanelView({
           }
         : null;
   // One primary button in the card: this person's first open step.
-  const lead = everyone
+  const lead = secondary || everyone
     ? -1
     : steps.findIndex((step) => step && (step !== "choose" || covered));
   const note = !canDesignate
@@ -338,6 +339,7 @@ function HandoffPanelView({
             revision={String(revision)}
             items={everyone.items}
             label={everyone.label}
+            emphasis={secondary ? "secondary" : "primary"}
           />
         </View>
       )}
@@ -547,6 +549,7 @@ export function HandoffPanel({
   completed,
   cancelled,
   isDriver,
+  secondary,
 }: HandoffQuery & HandoffPhase) {
   const { user } = useSession();
   const hasStarted = started || completed;
@@ -555,7 +558,7 @@ export function HandoffPanel({
   // the ride or account changes to keep those rows scoped to that identity.
   return (
     <HandoffPhaseContext.Provider
-      value={{ started: hasStarted, completed, cancelled, isDriver }}
+      value={{ started: hasStarted, completed, cancelled, isDriver, secondary }}
     >
       <HandoffDataPanel
         key={`${user?.id ?? "public"}:${rideId}`}

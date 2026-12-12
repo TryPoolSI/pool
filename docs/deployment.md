@@ -300,3 +300,7 @@ R2 adds local Auth mail and sign-in; see [authentication setup](authentication.m
 for test/production SMTP, canonical origins and the still-pending hosted cycle.
 R3 adds the membership schema and ordered migration executor. R4 adds persisted ride
 planning and enrollment; driver assignment remains deferred.
+
+### Notifications
+
+The release pipeline applies the additive Notifications migration before application rollout. Older clients can continue using `ride_updates` and `my_pending_invitations` after an application rollback. The `pool-notification-pruning` daily job clears expired history, read markers and snapshots. Check that the job succeeds and monitor sanitized RPC error rates and latency after release. [Notification workflow and retention](notifications.md)

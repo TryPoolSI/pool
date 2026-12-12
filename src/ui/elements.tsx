@@ -662,19 +662,26 @@ export function Choice({
   value: controlled,
   onChange,
   options,
+  stacked = false,
+  announceGroup = false,
+  disabled: unavailable = false,
   ...p
 }: {
   name?: string;
   defaultValue?: string;
   value?: string;
   onChange?: (event: { target: { value: string } }) => void;
+  stacked?: boolean;
+  announceGroup?: boolean;
+  disabled?: boolean;
   options: { value: string; label: string }[];
   "aria-label"?: string;
 }) {
   const id = useId(),
     form = useContext(FormState),
     label = useContext(LabelText) || p["aria-label"] || name,
-    disabled = useContext(Disabled) || form?.disabled;
+    parentDisabled = useContext(Disabled),
+    disabled = unavailable || parentDisabled || form?.disabled;
   const [draft, setDraft] = useState(defaultValue || options[0]?.value || "");
   const value = controlled === undefined ? draft : controlled;
   useEffect(() => {
@@ -686,6 +693,8 @@ export function Choice({
       testID={name ? `field-${name}` : undefined}
       label={label}
       options={options}
+      stacked={stacked}
+      announceGroup={announceGroup}
       value={value}
       disabled={Boolean(disabled)}
       onChange={(next) => {

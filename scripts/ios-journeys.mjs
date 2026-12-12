@@ -301,6 +301,39 @@ export async function nativeJourneys({ device, run, directory }) {
     // An account without a family lands on the welcome form, already open
     // (src/features/app/welcome/page.tsx).
     see("Welcome to Pool"),
+    press({ text: "^Notifications, 0 actions needed, 0 unread updates$" }),
+    see("You’re all caught up."),
+    see("There are no recent updates."),
+    press("Notification settings"),
+    see("Family and circle invitations"),
+  ]);
+  const contentSize = run("xcrun", ["simctl", "ui", device, "content_size"], {
+    encoding: "utf8",
+    stdio: "pipe",
+  }).trim();
+  try {
+    run("xcrun", ["simctl", "ui", device, "content_size", "accessibility-extra-extra-large"]);
+    flow([
+      {
+        scrollUntilVisible: {
+          element: { text: "^Family and circle invitations, Quiet$" },
+          direction: "DOWN",
+          timeout: 30000,
+        },
+      },
+      press("Family and circle invitations, Quiet"),
+      { scrollUntilVisible: { element: { text: "^Save$" }, direction: "DOWN", timeout: 30000 } },
+      press("Save"),
+      see("Notification settings saved."),
+    ]);
+  } finally {
+    run("xcrun", ["simctl", "ui", device, "content_size", contentSize]);
+  }
+  flow([
+    press("Go back"),
+    see("Needs you"),
+    press("Go back"),
+    see("Welcome to Pool"),
     { assertVisible: "Join with an invitation code or link" },
     ...input("Your name", "Native guardian"),
     ...input("Family name", "Native family"),
@@ -689,7 +722,9 @@ export async function nativeJourneys({ device, run, directory }) {
     // The invited family answers on the phone. It sees who is driving before
     // it joins, and joining late keeps the driver: nobody approves anyone.
     flow([
-      open(soonPath),
+      open("/app/notifications"),
+      see("Decide whether your children are riding"),
+      press({ text: "^Open ride$", index: 0 }),
       see(escape(soonTitle)),
       see("Are your children joining this ride\\?"),
       { assertVisible: "Invited" },
@@ -709,6 +744,10 @@ export async function nativeJourneys({ device, run, directory }) {
       // (src/services/meet-riders.ts, src/features/app/handoff-panel.tsx).
       see("Who meets Native child\\?"),
       { assertVisible: "You" },
+      open("/app/notifications"),
+      see("Web is driving"),
+      tap("Mark all updates read"),
+      { extendedWaitUntil: { notVisible: "Mark all updates read", timeout: 30000 } },
     ]);
     await refresh(web.page);
     for (const name of ["Native child", "Web child"]) {
