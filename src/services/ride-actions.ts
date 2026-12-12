@@ -114,15 +114,29 @@ function childSaveError(code: string, adding: boolean) {
   }
 }
 
+const uncertainCreation =
+  "This ride may have been saved. Check Schedule, or try again from this form.";
+
 async function executeRide(
   _previous: RideState,
   data: Fields,
+  reuseUserId?: string,
 ): Promise<RideState> {
   const savingChild = data.get("command") === "saveOwnChild";
+  let sentCreation = false;
   try {
     const client = await createClient();
-    const user = await verifiedUser(client);
-    if (!user) return { error: rideError("PT401") };
+    let accessToken: string | undefined;
+    if (reuseUserId) {
+      const { data: { session } } = await client.auth.getSession();
+      if (session?.user.id !== reuseUserId) return { error: rideError("PT401") };
+      accessToken = session.access_token;
+    }
+    const user = accessToken
+      ? await verifiedUser(client, accessToken)
+      : await verifiedUser(client);
+    if (!user || (reuseUserId && user.id !== reuseUserId))
+      return { error: rideError("PT401") };
     const command = requiredText(data, "command");
     const family = uuid(data, "family_id");
     let result: {
@@ -137,8 +151,8 @@ async function executeRide(
       case "saveOwnChild":
         return await saveOwnChild(client, user.id, family.toLowerCase(), data);
       case "createRide": {
-        // The planner sends one date and two clock times in the device's
-        // timezone. Older callers may still send full local date-times.
+        // A one-date draft sends two clock times. Overnight drafts include
+        // both local dates in the endpoints.
         const zone = data.get("timezone")?.trim() || deviceTimezone();
         const date = data.get("date")?.trim();
         const local = (name: "starts" | "ends") =>
@@ -170,10 +184,12 @@ async function executeRide(
         }
         if (end <= start)
           return { error: "Drop-off has to be after pickup." };
+        if (reuseUserId && Date.parse(start) <= Date.now())
+          return { error: "Choose a pickup time in the future." };
         const children = ids(data, "child_ids");
         if (!children.length)
           return { error: "Choose at least one of your children to ride." };
-        const id = uuid(data, "ride_id");
+        const id = uuid(data, "ride_id").toLowerCase();
         const from = requiredText(data, "pickup_summary");
         const to = requiredText(data, "destination_summary");
         // Exact addresses are optional in the planner: without them the place
@@ -184,7 +200,7 @@ async function executeRide(
           return { error: "Pickup and drop-off need to be different places." };
         if (exactFrom.length > 300 || exactTo.length > 300)
           throw new Error("validation");
-        result = await client.rpc("create_ride", {
+        const request = client.rpc("create_ride", {
           p_id: id,
           p_family_id: family,
           p_circle_id: uuid(data, "circle_id"),
@@ -199,6 +215,21 @@ async function executeRide(
           p_child_ids: children,
           p_invited_family_ids: ids(data, "invited_family_ids"),
         });
+        sentCreation = true;
+        if (accessToken) request.setHeader("Authorization", `Bearer ${accessToken}`);
+        const creation = await request;
+        result = creation;
+        if (result.error?.code === "PT409")
+          return {
+            error: "This ride may already have been saved with different details. Check your schedule before creating another.",
+          };
+        if (
+          result.error &&
+          (!result.error.code || creation.status === 0 || creation.status >= 500)
+        )
+          return { error: uncertainCreation };
+        if (result.error) return { error: rideError(result.error.code) };
+        if (result.data !== id) return { error: uncertainCreation };
         path = `/app/rides/${id}`;
         message = "Ride created";
         meet = { ride: id, riders: children };
@@ -261,6 +292,7 @@ async function executeRide(
     revalidatePath("/app", "layout");
     return { message, path };
   } catch (error) {
+    if (sentCreation) return { error: uncertainCreation };
     const code =
       error instanceof Error && error.message === "validation"
         ? "PT400"
@@ -276,9 +308,11 @@ async function executeRide(
 export function rideAction(
   previous: Record<string, unknown>,
   input: CommandInput | Fields,
+  reuseUserId?: string,
 ) {
   return executeRide(
     previous,
     input instanceof Fields ? input : new Fields(input),
+    reuseUserId,
   );
 }

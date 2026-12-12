@@ -1,4 +1,5 @@
 import { useWindowDimensions } from "react-native";
+import { RIDE_PLANNING_PATH } from "@/lib/auth/paths";
 import * as UI from "@/ui/elements";
 import { CommandForm, Fields } from "@/ui/command-form";
 import Link from "@/ui/link";
@@ -62,6 +63,16 @@ export default function Account() {
       <PageHeading title="Account" />
       {!family && <FamilyMembershipStatus membership={membership} />}
       <PendingInvitationsBanner />
+
+      <UI.Section style={cardStyle}>
+        <UI.Heading2>Ride planning</UI.Heading2>
+        <UI.Paragraph style={{ marginTop: 0 }}>
+          Set your suggested return pickup time and who to preselect when you reuse a ride.
+        </UI.Paragraph>
+        <Link className="text-link" href={RIDE_PLANNING_PATH}>
+          Ride planning preferences
+        </Link>
+      </UI.Section>
 
       <UI.Section style={cardStyle}>
         <UI.Box className="section-head">

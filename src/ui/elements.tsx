@@ -1,6 +1,7 @@
 import React, {
   Children,
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -446,6 +447,8 @@ type FieldProps = ElementProps & {
   value?: string | number;
   defaultValue?: string | number;
   defaultChecked?: boolean;
+  checked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
   required?: boolean;
   readOnly?: boolean;
   autoComplete?: string;
@@ -468,6 +471,8 @@ export function Field({
   value: controlled,
   defaultValue = "",
   defaultChecked = false,
+  checked: controlledChecked,
+  onCheckedChange,
   onChange,
   ...p
 }: FieldProps) {
@@ -477,17 +482,23 @@ export function Field({
     disabled = useContext(Disabled) || form?.disabled;
   const toggle = useContext(LabelToggle);
   const [draft, setDraft] = useState(String(defaultValue));
-  const [checked, setChecked] = useState(defaultChecked);
+  const [draftChecked, setDraftChecked] = useState(defaultChecked);
+  const checked = controlledChecked ?? draftChecked;
+  const toggleChecked = useCallback(() => {
+    if (disabled) return;
+    if (controlledChecked === undefined) setDraftChecked((previous) => !previous);
+    else onCheckedChange?.(!controlledChecked);
+  }, [disabled, controlledChecked, onCheckedChange]);
   useEffect(() => {
     if (type === "checkbox" && toggle) {
-      toggle.register(() => setChecked((previous) => !previous));
+      toggle.register(toggleChecked);
       return () => {
         toggle.register(null);
       };
     }
     // The context value is recreated each render; its callbacks are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [type, Boolean(toggle)]);
+  }, [type, Boolean(toggle), toggleChecked]);
   useEffect(() => {
     if (type === "checkbox") toggle?.report(checked);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -522,7 +533,7 @@ export function Field({
         disabled={disabled}
         onPress={(event) => {
           event.stopPropagation();
-          setChecked(!checked);
+          toggleChecked();
         }}
         hitSlop={10}
         style={[

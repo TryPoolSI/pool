@@ -707,6 +707,165 @@ test("R4 real multi-session planning, private offers, endpoint denials, enrollme
   }
 });
 
+test("reuse builds independent rides with fresh invitations and driver agreement", async ({ browser }) => {
+  const creator = await account(inDenver(browser), "reuse-creator");
+  const invited = await account(inDenver(browser), "reuse-invited");
+  const awayDevice = await browser.newContext({ timezoneId: "America/Chicago", viewport: { width: 350, height: 820 } });
+  const { page } = creator;
+  const idFrom = (url) => url.split("/").at(-1);
+  const link = (onPage, name) => onPage.getByRole("link", { name, exact: true });
+  const call = async (onPage, name, args) => {
+    const response = await authenticatedRpc(onPage, name, args);
+    expect(response.ok(), `${name} should succeed`).toBe(true);
+    const body = await response.text();
+    return body ? JSON.parse(body) : undefined;
+  };
+  const offer = async (onPage, id) => (await call(onPage, "ride_offer", { p_id: id }))[0];
+  const sourceId = crypto.randomUUID();
+  const sourceUrl = `/app/rides/${sourceId}`;
+  const returnUrl = `/app/rides/new?reuse=return&source=${sourceId}`;
+  const repeatUrl = `/app/rides/new?reuse=next-week&source=${sourceId}`;
+  const sourceDate = shift(rideDate, -3);
+  try {
+    const creatorFamily = await family(page, "Reuse parent family", "Reuse parent");
+    const familyId = idFrom(creatorFamily);
+    const inviteeId = idFrom(await family(invited.page, "Reuse invited family", "Reuse invitee"));
+    const circleUrl = await createCircle(page, "Reuse practice circle");
+    await joinCircle(creator, invited, circleUrl, "Reuse practice circle");
+    await page.goto(creatorFamily);
+    await addChild(page, "Reuse own rider", "standard");
+    await addChild(invited.page, "Reuse invited rider", "standard");
+    const child = await privateChildId(page, "Reuse own rider");
+    const invitedChild = await privateChildId(invited.page, "Reuse invited rider");
+    const circleId = idFrom(circleUrl);
+    const source = {
+      p_id: sourceId, p_family_id: familyId, p_circle_id: circleId,
+      p_pickup_summary: "Maple Street", p_destination_summary: "Practice field",
+      p_pickup: "Maple Street", p_destination: "123 Practice Drive",
+      p_direction: "outbound", p_timezone: zone,
+      p_starts_at: `${sourceDate}T22:00:00Z`, p_ends_at: `${sourceDate}T22:45:00Z`,
+      p_child_ids: [child], p_invited_family_ids: [inviteeId],
+    };
+    expect(await call(page, "create_ride", source)).toBe(sourceId);
+
+    await page.goto(sourceUrl);
+    await expect(link(page, "Repeat next week")).toHaveAttribute("href", repeatUrl);
+    await link(page, "Add return ride").click();
+    await expect(page).toHaveURL(new RegExp(`${sourceId}$`));
+    await expect(field(page, "From")).toHaveValue("Practice field");
+    await expect(field(page, "To")).toHaveValue("Maple Street");
+    await expect(field(page, "Pickup address")).toHaveValue("123 Practice Drive");
+    await expect(field(page, "Drop-off address")).toHaveValue("");
+    await expect(field(page, "Pickup")).toHaveValue("17:45");
+    await expect(field(page, "Drop-off")).toHaveValue("18:30");
+    await expect(field(page, "Reuse own rider")).toBeChecked();
+    await expect(field(page, "Reuse invited family")).toBeChecked();
+    await expect(page.getByText("1 family will be invited.")).toBeVisible();
+    await expect(page.getByText("Times are in the original ride’s time zone.")).toHaveCount(0);
+    await field(page, "To").fill("Maple Street corner");
+
+    const returnRequest = page.waitForRequest((request) => request.url().endsWith("/rpc/create_ride"));
+    await button(page, "Create ride").click();
+    const returnId = idFrom(await created(page));
+    const returnInput = (await returnRequest).postDataJSON();
+    expect(returnId).not.toBe(sourceId);
+    expect(returnInput).toMatchObject({ p_id: returnId, p_direction: "return", p_child_ids: [child], p_invited_family_ids: [inviteeId], p_destination: "Maple Street corner" });
+    expect(await call(page, "create_ride", returnInput)).toBe(returnId);
+    expect((await offer(invited.page, returnId)).status).toBe("invited");
+    expect((await offer(invited.page, sourceId)).status).toBe("invited");
+    await expect(badge(page, "Needs driver")).toBeVisible();
+    await expect(link(page, "Add return ride")).toHaveCount(0);
+    await expect(link(page, "Repeat next week")).toBeVisible();
+
+    await invited.page.goto(sourceUrl);
+    await expect(badge(invited.page, "Invited")).toBeVisible();
+    await expect(link(invited.page, "Add return ride")).toHaveCount(0);
+    await expect(link(invited.page, "Repeat next week")).toHaveCount(0);
+    await invited.page.goto(returnUrl);
+    await expect(invited.page.getByRole("heading", { name: "Ride draft unavailable" })).toBeVisible();
+    await expect(field(invited.page, "Pickup address")).toHaveCount(0);
+
+    const vehicleId = crypto.randomUUID();
+    await call(page, "save_vehicle", { p_id: vehicleId, p_label: "Reuse car", p_passenger_seats: 4, p_version: 0, p_retire: false });
+    await call(page, "offer_to_drive", {
+      p_id: crypto.randomUUID(), p_ride_id: sourceId, p_family_id: familyId,
+      p_revision: (await offer(page, sourceId)).revision, p_vehicle_id: vehicleId,
+      p_vehicle_version: 1, p_available_seats: 4, p_restraints: true,
+    });
+    const [sourceStatus] = await call(page, "driver_status", { p_ride_id: sourceId });
+    expect(sourceStatus.coverage).toBe("confirmed");
+
+    await page.goto("/app/account");
+    await link(page, "Ride planning preferences").click();
+    await expect(page.getByRole("heading", { name: "Ride planning", level: 1 })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "60 minutes" })).toBeChecked();
+    await page.getByRole("radio", { name: "90 minutes" }).click();
+    await field(page, "Preselect families from the original ride").uncheck();
+    await button(page, "Save preferences").click();
+    await expect(page.getByText("Ride planning preferences saved")).toBeVisible();
+
+    const away = await awayDevice.newPage();
+    await away.goto(repeatUrl);
+    await submitSignIn(away, creator.email);
+    await expect(away.getByRole("heading", { name: "Repeat next week", level: 1 })).toBeVisible();
+    await expect(field(away, "Date")).toHaveValue(shift(sourceDate, 7));
+    await expect(field(away, "From")).toHaveValue("Maple Street");
+    await expect(field(away, "Pickup")).toHaveValue("16:00");
+    await expect(field(away, "Drop-off")).toHaveValue("16:45");
+    await expect(away.getByText("Times are in the original ride’s time zone.")).toBeVisible();
+    await expect(field(away, "Reuse invited family")).not.toBeChecked();
+    await expect(button(away, "Create ride for my family only")).toBeVisible();
+    await field(away, "Reuse invited family").check();
+    await button(away, "Create ride").click();
+    const repeatId = idFrom(await created(away));
+    expect((await offer(invited.page, repeatId)).status).toBe("invited");
+    expect(await call(page, "driver_status", { p_ride_id: repeatId })).toEqual([]);
+    expect(await call(page, "driver_status", { p_ride_id: returnId })).toEqual([]);
+    const repeat = await offer(page, repeatId);
+    await call(page, "cancel_ride", { p_ride_id: repeatId, p_family_id: familyId, p_revision: repeat.revision });
+    expect(await offer(page, sourceId)).toMatchObject({
+      cancelled_at: null, direction: "outbound", pickup_summary: "Maple Street", destination_summary: "Practice field",
+    });
+    expect((await offer(page, returnId)).cancelled_at).toBeNull();
+
+    await away.goto(`${returnUrl}&reuse=return`);
+    await expect(away.getByRole("heading", { name: "Ride draft unavailable" })).toBeVisible();
+    await link(away, "Plan a new ride").click();
+    await expect(away.getByRole("heading", { name: "Plan a ride", level: 1 })).toBeVisible();
+
+    await away.setViewportSize({ width: 280, height: 820 });
+    await away.goto(sourceUrl);
+    const returnAction = link(away, "Add return ride");
+    const repeatAction = link(away, "Repeat next week");
+    await expect(returnAction).toBeVisible();
+    await expect(repeatAction).toBeVisible();
+    expect((await repeatAction.boundingBox()).y).toBeGreaterThan((await returnAction.boundingBox()).y);
+    await returnAction.focus();
+    await away.keyboard.press("Tab");
+    await expect(repeatAction).toBeFocused();
+
+    await away.goto("/app/account/ride-planning");
+    await expect(away.getByRole("radio", { name: "90 minutes" })).toBeChecked();
+    await button(away, "Go back").click();
+    await expect(away.getByRole("heading", { name: "Account", level: 1 })).toBeVisible();
+
+    const invitation = await offer(invited.page, sourceId);
+    await call(invited.page, "respond_to_ride_invitation", {
+      p_ride_id: sourceId, p_family_id: inviteeId, p_revision: invitation.revision,
+      p_accept: true, p_child_ids: [invitedChild],
+    });
+    await invited.page.goto(sourceUrl);
+    await link(invited.page, "Add return ride").click();
+    await expect(invited.page.getByRole("heading", { name: "Add return ride", level: 1 })).toBeVisible();
+    await expect(invited.page.getByRole("checkbox", { name: "Reuse invited rider", exact: true })).toBeChecked();
+    await expect(invited.page.getByRole("checkbox", { name: "Reuse own rider", exact: true })).toHaveCount(0);
+    await call(page, "remove_circle_family", { p_circle_id: circleId, p_family_id: inviteeId });
+    await expect(invited.page.getByRole("heading", { name: "Ride draft unavailable" })).toBeVisible({ timeout: 30_000 });
+    await expect(field(invited.page, "Pickup address")).toHaveCount(0);
+  } finally {
+    await Promise.all([creator.context.close(), invited.context.close(), awayDevice.close()]);
+  }
+});
 
 test("Schedule opens a dated planner and shares named routes only within the family", async ({
   browser,

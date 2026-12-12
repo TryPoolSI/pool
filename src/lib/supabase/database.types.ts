@@ -473,6 +473,20 @@ isOneToOne: true
       referencedColumns: ["id"]
     }
                   ]
+                },"ride_planning_preferences": {
+                  Row: {
+                    "preselect_original_families": boolean,"return_buffer_minutes": number,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "preselect_original_families"?: boolean,"return_buffer_minutes"?: number,"user_id": string
+                  }
+                  Update: {
+                    "preselect_original_families"?: boolean,"return_buffer_minutes"?: number,"user_id"?: string
+                  }
+                  Relationships: [
+
+                  ]
                 },"ride_riders": {
                   Row: {
                     "child_id": string,"display_name": string,"family_id": string,"ride_id": string,"seat_requirement": string
@@ -804,6 +818,9 @@ isOneToOne: false
                            },
 "save_own_child":
 { Args: { "p_display_name": string,"p_family_id": string,"p_id": string,"p_revision": number,"p_seat_requirement": string }; Returns: string
+                           },
+"save_ride_planning_preferences":
+{ Args: { "p_preselect_original_families": boolean,"p_return_buffer_minutes": number }; Returns: undefined
                            },
 "save_route":
 { Args: { "p_destination": string,"p_destination_summary": string,"p_family_id": string,"p_id": string,"p_name": string,"p_pickup": string,"p_pickup_summary": string }; Returns: string

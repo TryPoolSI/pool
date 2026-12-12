@@ -23,7 +23,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useGlobalSearchParams, usePathname } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
-import { ACCOUNT_PATH } from "@/lib/auth/paths";
+import { ACCOUNT_PATH, RIDE_PLANNING_PATH } from "@/lib/auth/paths";
 import { useSession } from "@/services/session";
 import { familyPath, useActiveFamily } from "@/services/active-family";
 import { queryClient } from "@/services/cache";
@@ -247,6 +247,7 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
     : setup;
   const detail =
     pathname === ACCOUNT_PATH ||
+    pathname === RIDE_PLANNING_PATH ||
     /^\/app\/(families|circles|rides)\//.test(pathname);
   const tabBottom = Math.max(insets.bottom, spacing.md);
   // From the Schedule, the plan button carries the day being looked at.
@@ -444,7 +445,7 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
                     onPress={() =>
                       router.canGoBack()
                         ? router.back()
-                        : router.replace(homePath)
+                        : router.replace(pathname === RIDE_PLANNING_PATH ? ACCOUNT_PATH : homePath)
                     }
                     style={({ pressed }) => [
                       styles.button,
