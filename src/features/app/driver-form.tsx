@@ -1,5 +1,5 @@
 import * as UI from "@/ui/elements";
-import { useRef } from "react";
+import { useRef, type ComponentProps } from "react";
 import { CommandForm } from "@/ui/command-form";
 import { driverAction } from "@/services/driver-actions";
 import { newRequestId } from "@/lib/request-id";
@@ -13,6 +13,7 @@ export function DriverForm({
   command,
   fields = {},
   label,
+  submitState,
   children,
   onVehicleSaved,
   onResult,
@@ -23,6 +24,7 @@ export function DriverForm({
   command: string;
   fields?: Record<string, string | string[]>;
   label: string;
+  submitState?: ComponentProps<typeof CommandForm>["submitState"];
   children?: React.ReactNode;
   onVehicleSaved?: OnVehicleSaved;
   onResult?: (result: { error?: string }) => void;
@@ -41,6 +43,7 @@ export function DriverForm({
       action={(values) => driverAction({}, values, onVehicleSaved)}
       fields={{ command, ...fields }}
       label={label}
+      submitState={submitState}
       creates={creates}
       onResult={onResult}
       tone={tone}

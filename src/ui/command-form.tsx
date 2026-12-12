@@ -26,6 +26,7 @@ export function CommandForm({
   children,
   creates = false,
   disabled = false,
+  submitState,
   onResult,
   focusTarget,
   resetOnSuccess = false,
@@ -41,6 +42,8 @@ export function CommandForm({
   children?: ReactNode;
   creates?: boolean;
   disabled?: boolean;
+  // Block submission without disabling the fields.
+  submitState?: "disabled" | "hidden";
   focusTarget?: string;
   onResult?: (result: MembershipState) => void;
   resetOnSuccess?: boolean;
@@ -87,7 +90,7 @@ export function CommandForm({
     ),
   );
   async function submit(values: CommandInput) {
-    if (busy.current || disabled) return;
+    if (busy.current || disabled || submitState) return;
     busy.current = true;
     setPending(true);
     try {
@@ -152,13 +155,16 @@ export function CommandForm({
         ) : (
           children
         )}
-        <Button
-          type="submit"
-          busy={pending}
-          className={tone ?? (secondary ? "secondary" : undefined)}
-        >
-          {pending ? "Saving…" : label}
-        </Button>
+        {(pending || submitState !== "hidden") && (
+          <Button
+            type="submit"
+            busy={pending}
+            disabled={submitState === "disabled"}
+            className={tone ?? (secondary ? "secondary" : undefined)}
+          >
+            {pending ? "Saving…" : label}
+          </Button>
+        )}
       </Fieldset>
       <OutcomeFocus state={state} focusTarget={focusTarget}>
         {!pending && state.error && (
