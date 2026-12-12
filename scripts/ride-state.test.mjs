@@ -134,7 +134,7 @@ test("the trip reads On the way, Dropping off, Confirm handoff, then Completed",
   assert.deepEqual(read({ ...trip, awaitingReceipts: 2 }), [
     "Dropping off",
     "waiting",
-    "2 children are waiting for a guardian",
+    "2 children are waiting to be met",
     false,
   ]);
   assert.deepEqual(read({ ...trip, awaitingReceipts: 2, myReceipts: 1 }), [

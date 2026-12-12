@@ -39,6 +39,7 @@ export type ElementProps = {
   role?: string;
   id?: string;
   tabIndex?: number;
+  maxFontSizeMultiplier?: number;
   "aria-label"?: string;
   "aria-labelledby"?: string;
   "aria-hidden"?: string | boolean;
@@ -178,6 +179,7 @@ function useStyledText(props: ElementProps, base?: TextStyle, role?: string) {
               : (props["aria-live"] as never)
         }
         selectable
+        maxFontSizeMultiplier={props.maxFontSizeMultiplier}
         style={resolved}
       >
         {props.children}
@@ -214,7 +216,7 @@ export function Loading({ children = "Loading…" }: { children?: string }) {
       aria-live="polite"
       style={[styles.row, { paddingVertical: spacing.lg }]}
     >
-      <ActivityIndicator size="small" color={colors.blue} />
+      <ActivityIndicator aria-hidden accessible={false} size="small" color={colors.blue} />
       <Text style={[styles.text, { color: colors.muted }]}>{children}</Text>
     </View>
   );
@@ -673,19 +675,26 @@ export function Choice({
   value: controlled,
   onChange,
   options,
+  stacked = false,
+  announceGroup = false,
+  disabled: unavailable = false,
   ...p
 }: {
   name?: string;
   defaultValue?: string;
   value?: string;
   onChange?: (event: { target: { value: string } }) => void;
+  stacked?: boolean;
+  announceGroup?: boolean;
+  disabled?: boolean;
   options: { value: string; label: string }[];
   "aria-label"?: string;
 }) {
   const id = useId(),
     form = useContext(FormState),
     label = useContext(LabelText) || p["aria-label"] || name,
-    disabled = useContext(Disabled) || form?.disabled;
+    parentDisabled = useContext(Disabled),
+    disabled = unavailable || parentDisabled || form?.disabled;
   const [draft, setDraft] = useState(defaultValue || options[0]?.value || "");
   const value = controlled === undefined ? draft : controlled;
   useEffect(() => {
@@ -697,6 +706,8 @@ export function Choice({
       testID={name ? `field-${name}` : undefined}
       label={label}
       options={options}
+      stacked={stacked}
+      announceGroup={announceGroup}
       value={value}
       disabled={Boolean(disabled)}
       onChange={(next) => {

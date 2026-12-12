@@ -16,7 +16,9 @@ Roles inside that audience: family **owners** (manage guardians), **guardians** 
 
 ## Product Purpose
 
-Pool lets families share the driving. Adults form families and circles, register children and vehicles, plan rides, put their own children on rides, agree to drive, hand driving over to someone else, and confirm pickup, arrival and per-child guardian receipt. Success: every ride is visibly covered or visibly uncovered, nobody assumes, and every child's handoff is confirmed.
+Pool lets families share the driving. Adults form families and circles, register children and vehicles, plan rides, put their own children on rides, agree to drive, hand driving over to someone else, and confirm pickup, arrival and each child’s receipt. For an outbound practice ride, a guardian can ask a trusted adult from another family in the circle to meet their child. Success: every ride is visibly covered or visibly uncovered, nobody assumes, and every child's handoff is confirmed.
+
+Practice handoffs are optional. Adults choose where they volunteer. Guardians save trusted adults for each child and circle, then choose who to ask for a particular ride. The adult must accept before pickup and confirm separately when the child is with them. When a request falls through, the family chooses another meeting plan or changes riders before departure.
 
 ## Positioning
 
@@ -30,10 +32,14 @@ Pool's value is equal parts **trust/accountability** and **less coordination loa
 ## Operating Context
 
 - Core flows: sign up/confirm email → create or join a family (manual invitation links, copied and delivered by hand; no invitation mail is sent) → create/join circles → add children (display name, seat requirement) and vehicles → plan a ride at `/app/rides/new` → other families join with their own children (before or after a driver is set) → an adult offers or agrees to drive, which sets the ride → pickup/arrival → per-child receipt.
-- Surfaces: Home, Today's rides / Needs attention, Schedule (all seven days, both directions), Driving, Ride detail, My family, Circle, Children, Vehicles, Invitations, Account, family setup, and the auth screens.
+- Surfaces: Notifications and personal notification settings, Home, Today's rides / Needs attention, Schedule (all seven days, both directions), Driving, Ride detail, My family, Circle, Children, Vehicles, Invitations, Account, family setup, and the auth screens.
 - Rides belong to a timezone. Planning uses the device's timezone without asking. A ride shows its UTC offset only when its timezone differs from the reader's.
 - Conflicts are real: writes compare revisions. A competing change returns a plain message and the screen shows the latest state; the person retries on purpose. Writes have no automatic retry or offline queue.
 - Shared data refreshes itself (on returning to the app and every 20 seconds while visible). There is no manual refresh control.
+
+## Notifications
+
+The inbox leads with **Needs you** and follows with **Updates**. Adults can set twelve topics to On, Quiet or Off for their own account, across web and iOS. The bell and selected Home and setup previews show On items. Quiet items stay in the inbox. Every decision remains available in its own workflow. Notifications use in-app delivery. [Inventory, settings and access rules](docs/notifications.md)
 
 ## Capabilities and Constraints
 

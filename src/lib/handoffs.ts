@@ -12,7 +12,18 @@ export function handoffMessage(command: string) {
     default: return "Saved";
   }
 }
-export function handoffError(code: string) {
+export function handoffError(code: string, message?: string) {
+  switch (`${code}/${message}`) {
+    case "PT410/expired": return "The reply deadline passed. The family needs another meeting plan.";
+    case "PT410/handoff_expired": return "The drop-off time passed. Choose a family guardian or change riders before pickup.";
+    case "PT422/pickup_too_early": return "Pickup opens one hour before the scheduled pickup time.";
+    case "PT422/recipient_required": return "Pickup can’t start until every child has a valid meeting plan.";
+    case "PT422/invalid_recipient": return "That adult is unavailable for this ride. Choose someone else.";
+    case "PT409/impact_changed": return "The affected plans changed. Review the updated plans before saving.";
+    case "PT409/stale_handoff": case "PT409/stale_enrollment": case "PT409/stale_terms": case "PT409/request_reused":
+      return "The meeting plan changed. Review the current plan before trying again.";
+    case "PT423/active_trip_responsibility": return "This adult has a handoff responsibility on an active trip.";
+  }
   switch (code) {
     case "PT401": return "Sign in again, then try once more.";
     case "PT404": return "This step isn’t yours to confirm. The driver confirms pickup and arrival, and the person meeting the child confirms the handoff.";

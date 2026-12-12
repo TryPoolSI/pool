@@ -10,6 +10,7 @@ import {
   driverNextPage,
   type DriverStatus,
 } from "@/lib/drivers";
+import { loadPracticeStatuses, practiceRideFacts } from "@/services/practice-handoffs";
 import { rideSummary } from "@/lib/ride-state";
 import { driverAction } from "@/services/driver-actions";
 import type { CommandInput } from "@/services/fields";
@@ -210,18 +211,16 @@ async function loadDriving({
     ).values(),
   ].sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   const ids = rows.map((row) => row.ride_id);
-  const [trips, handoffs] = await Promise.all([
+  const [trips, practice] = await Promise.all([
     ids.length
       ? client
           .from("ride_trips")
           .select("ride_id,completed_at")
           .in("ride_id", ids)
       : { data: [], error: null },
-    ids.length
-      ? client.from("ride_handoffs").select("ride_id,status").in("ride_id", ids)
-      : { data: [], error: null },
+    loadPracticeStatuses(ids),
   ]);
-  if (trips.error || handoffs.error)
+  if (trips.error)
     throw new Error("Pool couldn’t load your driving. Try again.");
   const asked: Drive[] = [],
     driving: Drive[] = [],
@@ -240,11 +239,8 @@ async function loadDriving({
             : status,
         started: Boolean(trip),
         completed,
-        awaitingReceipts: handoffs.data.filter(
-          (item) =>
-            item.ride_id === status.ride_id &&
-            item.status === "awaiting_handoff",
-        ).length,
+        ...practiceRideFacts(practice.filter((item) => item.ride_id === status.ride_id)),
+        ended: Date.parse(status.ends_at) <= now,
       }),
     };
     const open =

@@ -25,6 +25,44 @@ isOneToOne: true
       referencedColumns: ["id"]
     }
                   ]
+                },"child_handoff_adults": {
+                  Row: {
+                    "adult_family_id": string,"adult_id": string,"approved_by": string,"child_family_id": string,"child_id": string,"circle_id": string,"revoked_at": string | null,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "adult_family_id": string,"adult_id": string,"approved_by": string,"child_family_id": string,"child_id": string,"circle_id": string,"revoked_at"?: string | null,"version"?: number
+                  }
+                  Update: {
+                    "adult_family_id"?: string,"adult_id"?: string,"approved_by"?: string,"child_family_id"?: string,"child_id"?: string,"circle_id"?: string,"revoked_at"?: string | null,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "child_handoff_adults_child_family_id_approved_by_fkey"
+      columns: ["child_family_id","approved_by"]
+isOneToOne: false
+      referencedRelation: "family_members"
+      referencedColumns: ["family_id","user_id"]
+    },{
+      foreignKeyName: "child_handoff_adults_child_id_child_family_id_fkey"
+      columns: ["child_id","child_family_id"]
+isOneToOne: false
+      referencedRelation: "children"
+      referencedColumns: ["id","family_id"]
+    },{
+      foreignKeyName: "child_handoff_adults_circle_id_adult_family_id_adult_id_fkey"
+      columns: ["circle_id","adult_family_id","adult_id"]
+isOneToOne: false
+      referencedRelation: "circle_handoff_preferences"
+      referencedColumns: ["circle_id","family_id","adult_id"]
+    },{
+      foreignKeyName: "child_handoff_adults_circle_id_child_family_id_fkey"
+      columns: ["circle_id","child_family_id"]
+isOneToOne: false
+      referencedRelation: "circle_families"
+      referencedColumns: ["circle_id","family_id"]
+    }
+                  ]
                 },"children": {
                   Row: {
                     "created_at": string,"display_name": string,"family_id": string,"id": string,"revision": number,"seat_requirement": string
@@ -69,6 +107,32 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "families"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"circle_handoff_preferences": {
+                  Row: {
+                    "adult_id": string,"available": boolean,"circle_id": string,"family_id": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "adult_id": string,"available": boolean,"circle_id": string,"family_id": string,"version"?: number
+                  }
+                  Update: {
+                    "adult_id"?: string,"available"?: boolean,"circle_id"?: string,"family_id"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "circle_handoff_preferences_circle_id_family_id_fkey"
+      columns: ["circle_id","family_id"]
+isOneToOne: false
+      referencedRelation: "circle_families"
+      referencedColumns: ["circle_id","family_id"]
+    },{
+      foreignKeyName: "circle_handoff_preferences_family_id_adult_id_fkey"
+      columns: ["family_id","adult_id"]
+isOneToOne: false
+      referencedRelation: "family_members"
+      referencedColumns: ["family_id","user_id"]
     }
                   ]
                 },"circles": {
@@ -421,19 +485,69 @@ isOneToOne: false
       referencedColumns: ["id","circle_id"]
     }
                   ]
-                },"ride_handoffs": {
+                },"ride_handoff_requests": {
                   Row: {
-                    "arrived_at": string | null,"child_id": string,"completed_at": string | null,"designated_at": string,"designated_by": string,"family_id": string,"picked_up_at": string | null,"recipient_id": string,"recipient_name": string,"ride_id": string,"status": string,"version": number
+                    "accepted_at": string | null,"adult_family_id": string,"adult_id": string,"child_family_id": string,"child_id": string,"circle_id": string,"closed_at": string | null,"closed_reason": string | null,"created_at": string,"creation_revision": number,"creation_version": number,"enrollment_id": string,"id": string,"reply_deadline": string,"requested_by": string,"ride_id": string,"status": string,"terms": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "arrived_at"?: string | null,"child_id": string,"completed_at"?: string | null,"designated_at"?: string,"designated_by": string,"family_id": string,"picked_up_at"?: string | null,"recipient_id": string,"recipient_name": string,"ride_id": string,"status"?: string,"version"?: number
+                    "accepted_at"?: string | null,"adult_family_id": string,"adult_id": string,"child_family_id": string,"child_id": string,"circle_id": string,"closed_at"?: string | null,"closed_reason"?: string | null,"created_at": string,"creation_revision": number,"creation_version": number,"enrollment_id": string,"id": string,"reply_deadline": string,"requested_by": string,"ride_id": string,"status"?: string,"terms": string
                   }
                   Update: {
-                    "arrived_at"?: string | null,"child_id"?: string,"completed_at"?: string | null,"designated_at"?: string,"designated_by"?: string,"family_id"?: string,"picked_up_at"?: string | null,"recipient_id"?: string,"recipient_name"?: string,"ride_id"?: string,"status"?: string,"version"?: number
+                    "accepted_at"?: string | null,"adult_family_id"?: string,"adult_id"?: string,"child_family_id"?: string,"child_id"?: string,"circle_id"?: string,"closed_at"?: string | null,"closed_reason"?: string | null,"created_at"?: string,"creation_revision"?: number,"creation_version"?: number,"enrollment_id"?: string,"id"?: string,"reply_deadline"?: string,"requested_by"?: string,"ride_id"?: string,"status"?: string,"terms"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "ride_handoff_requests_child_family_id_requested_by_fkey"
+      columns: ["child_family_id","requested_by"]
+isOneToOne: false
+      referencedRelation: "family_members"
+      referencedColumns: ["family_id","user_id"]
+    },{
+      foreignKeyName: "ride_handoff_requests_child_id_child_family_id_fkey"
+      columns: ["child_id","child_family_id"]
+isOneToOne: false
+      referencedRelation: "children"
+      referencedColumns: ["id","family_id"]
+    },{
+      foreignKeyName: "ride_handoff_requests_child_id_circle_id_adult_id_adult_fa_fkey"
+      columns: ["child_id","circle_id","adult_id","adult_family_id"]
+isOneToOne: false
+      referencedRelation: "child_handoff_adults"
+      referencedColumns: ["child_id","circle_id","adult_id","adult_family_id"]
+    },{
+      foreignKeyName: "ride_handoff_requests_ride_id_child_family_id_fkey"
+      columns: ["ride_id","child_family_id"]
+isOneToOne: false
+      referencedRelation: "ride_families"
+      referencedColumns: ["ride_id","family_id"]
+    },{
+      foreignKeyName: "ride_handoff_requests_ride_id_circle_id_fkey"
+      columns: ["ride_id","circle_id"]
+isOneToOne: false
+      referencedRelation: "rides"
+      referencedColumns: ["id","circle_id"]
+    }
+                  ]
+                },"ride_handoffs": {
+                  Row: {
+                    "arrived_at": string | null,"child_id": string,"completed_at": string | null,"designated_at": string,"designated_by": string,"external_request_id": string | null,"family_id": string,"picked_up_at": string | null,"recipient_id": string | null,"recipient_kind": string,"recipient_name": string | null,"ride_id": string,"status": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "arrived_at"?: string | null,"child_id": string,"completed_at"?: string | null,"designated_at"?: string,"designated_by": string,"external_request_id"?: string | null,"family_id": string,"picked_up_at"?: string | null,"recipient_id"?: string | null,"recipient_kind"?: string,"recipient_name"?: string | null,"ride_id": string,"status"?: string,"version"?: number
+                  }
+                  Update: {
+                    "arrived_at"?: string | null,"child_id"?: string,"completed_at"?: string | null,"designated_at"?: string,"designated_by"?: string,"external_request_id"?: string | null,"family_id"?: string,"picked_up_at"?: string | null,"recipient_id"?: string | null,"recipient_kind"?: string,"recipient_name"?: string | null,"ride_id"?: string,"status"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "handoff_bound_request"
+      columns: ["external_request_id","ride_id","child_id","family_id","designated_by"]
+isOneToOne: false
+      referencedRelation: "ride_handoff_requests"
+      referencedColumns: ["id","ride_id","child_id","child_family_id","requested_by"]
+    },{
       foreignKeyName: "ride_handoffs_family_id_designated_by_fkey"
       columns: ["family_id","designated_by"]
 isOneToOne: false
@@ -489,14 +603,14 @@ isOneToOne: true
                   ]
                 },"ride_riders": {
                   Row: {
-                    "child_id": string,"display_name": string,"family_id": string,"ride_id": string,"seat_requirement": string
+                    "child_id": string,"display_name": string,"enrollment_id": string,"family_id": string,"ride_id": string,"seat_requirement": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "child_id": string,"display_name": string,"family_id": string,"ride_id": string,"seat_requirement": string
+                    "child_id": string,"display_name": string,"enrollment_id"?: string,"family_id": string,"ride_id": string,"seat_requirement": string
                   }
                   Update: {
-                    "child_id"?: string,"display_name"?: string,"family_id"?: string,"ride_id"?: string,"seat_requirement"?: string
+                    "child_id"?: string,"display_name"?: string,"enrollment_id"?: string,"family_id"?: string,"ride_id"?: string,"seat_requirement"?: string
                   }
                   Relationships: [
                     {
@@ -715,6 +829,31 @@ isOneToOne: false
 "family_has_active_vehicle":
 { Args: { "p_family_id": string }; Returns: boolean
                            },
+"handoff_candidates":
+{ Args: { "p_child_id": string,"p_ride_id": string }; Returns: {
+              "adult_family_id": string,"adult_id": string,"adult_name": string,"family_name": string
+            }[]
+                           },
+"handoff_change_impact":
+{ Args: { "p_adult_family_id": string,"p_adult_id": string,"p_child_id"?: string,"p_circle_id": string,"p_family_id": string }; Returns: {
+              "affected_count": number,"fingerprint": string,"summaries": Json
+            }[]
+                           },
+"handoff_request_detail":
+{ Args: { "p_request_id": string }; Returns: {
+              "can_answer": boolean,"can_confirm": boolean,"can_withdraw": boolean,"child_id": string,"child_name": string,"circle_name": string,"completed_at": string,"destination": string,"destination_summary": string,"driver_name": string,"ends_at": string,"family_name": string,"guardian_name": string,"handoff_version": number,"reply_deadline": string,"request_id": string,"ride_id": string,"ride_revision": number,"state": string,"timezone": string
+            }[]
+                           },
+"handoff_settings":
+{ Args: { "p_family_id": string }; Returns: {
+              "adults": Json,"availability_version": number,"available": boolean,"circle_id": string,"circle_name": string
+            }[]
+                           },
+"handoff_statuses":
+{ Args: { "p_ride_ids": (string)[] }; Returns: {
+              "arrangement": string,"can_request_external": boolean,"child_id": string,"enrollment_id": string,"handoff_version": number,"needs_replan": boolean,"pickup_blocked": boolean,"pickup_opens_at": string,"progress": string,"recipient_name": string,"request_id": string,"ride_id": string
+            }[]
+                           },
 "invitation_preview":
 { Args: { "p_kind"?: string,"p_token"?: string }; Returns: {
               "expires_at": string,"inviter_name": string,"kind": string,"scope_name": string
@@ -730,6 +869,19 @@ isOneToOne: false
               "consumed_at": string,"created_at": string,"declined_at": string,"delivery_mode": string,"email": string,"expires_at": string,"id": string,"recipient_code_last4": string,"revoked_at": string
             }[]
                            },
+"mark_notifications_read":
+{ Args: { "p_keys"?: (string)[],"p_snapshot"?: string }; Returns: undefined
+                           },
+"my_handoff_replans":
+{ Args: { "p_after_id"?: string,"p_limit"?: number }; Returns: {
+              "circle_id": string,"destination_summary": string,"direction": string,"ends_at": string,"pickup_summary": string,"revision": number,"ride_id": string,"starts_at": string,"timezone": string
+            }[]
+                           },
+"my_handoff_tasks":
+{ Args: { "p_after_id"?: string,"p_limit"?: number }; Returns: {
+              "can_answer": boolean,"can_confirm": boolean,"can_withdraw": boolean,"child_id": string,"child_name": string,"circle_name": string,"completed_at": string,"destination": string,"destination_summary": string,"driver_name": string,"ends_at": string,"family_name": string,"guardian_name": string,"handoff_version": number,"reply_deadline": string,"request_id": string,"ride_id": string,"ride_revision": number,"state": string,"timezone": string
+            }[]
+                           },
 "my_pending_invitations":
 { Args: Record<PropertyKey, never>; Returns: {
               "created_at": string,"expires_at": string,"id": string,"inviter_name": string,"kind": string,"scope_name": string
@@ -738,8 +890,20 @@ isOneToOne: false
 "my_personal_code":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"notification_preferences":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"notification_summary":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"notifications":
+{ Args: { "p_cursor"?: string,"p_limit"?: number,"p_section": string }; Returns: Json
+                           },
 "offer_to_drive":
 { Args: { "p_available_seats": number,"p_family_id": string,"p_id": string,"p_restraints": boolean,"p_revision": number,"p_ride_id": string,"p_vehicle_id": string,"p_vehicle_version": number }; Returns: string
+                           },
+"pending_account_invitations_page":
+{ Args: { "p_cursor"?: string,"p_limit"?: number,"p_target_id"?: string }; Returns: Json
                            },
 "pending_family_consents":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -766,11 +930,17 @@ isOneToOne: false
 "report_arrival":
 { Args: { "p_child_id": string,"p_request_id": string,"p_revision": number,"p_ride_id": string,"p_version": number }; Returns: string
                            },
+"request_handoff":
+{ Args: { "p_adult_family_id": string,"p_adult_id": string,"p_child_id": string,"p_enrollment_id": string,"p_request_id": string,"p_revision": number,"p_ride_id": string,"p_version": number }; Returns: number
+                           },
 "request_replacement":
 { Args: { "p_deadline": string,"p_driver_family_id": string,"p_driver_id": string,"p_family_id": string,"p_id": string,"p_mode": string,"p_original_assignment_id": string,"p_original_assignment_revision": number,"p_revision": number,"p_ride_id": string,"p_vehicle_id": string,"p_vehicle_version": number }; Returns: string
                            },
 "request_ride_vehicle_change":
 { Args: { "p_id": string,"p_proposal_id": string,"p_revision": number,"p_vehicle_id": string,"p_vehicle_version": number }; Returns: string
+                           },
+"respond_handoff":
+{ Args: { "p_action": string,"p_command_id": string,"p_request_id": string,"p_version": number }; Returns: string
                            },
 "respond_to_ride_invitation":
 { Args: { "p_accept": boolean,"p_child_ids": (string)[],"p_family_id": string,"p_revision": number,"p_ride_id": string }; Returns: number
@@ -816,6 +986,9 @@ isOneToOne: false
               "display_name": string,"home_address": string,"phone": string
             }[]
                            },
+"save_notification_preferences":
+{ Args: { "p_settings": Json,"p_version": number }; Returns: Json
+                           },
 "save_own_child":
 { Args: { "p_display_name": string,"p_family_id": string,"p_id": string,"p_revision": number,"p_seat_requirement": string }; Returns: string
                            },
@@ -827,6 +1000,16 @@ isOneToOne: false
                            },
 "save_vehicle":
 { Args: { "p_id": string,"p_label": string,"p_passenger_seats": number,"p_retire": boolean,"p_version": number }; Returns: string
+                           },
+"set_child_handoff_adult":
+{ Args: { "p_adult_family_id": string,"p_adult_id": string,"p_approved": boolean,"p_child_id": string,"p_circle_id": string,"p_family_id": string,"p_impact"?: string,"p_version": number }; Returns: {
+              "approved": boolean,"invalidated_rides": (string)[],"version": number
+            }[]
+                           },
+"set_handoff_availability":
+{ Args: { "p_available": boolean,"p_circle_id": string,"p_family_id": string,"p_impact"?: string,"p_version": number }; Returns: {
+              "available": boolean,"version": number
+            }[]
                            },
 "set_own_ride_riders":
 { Args: { "p_child_ids": (string)[],"p_family_id": string,"p_revision": number,"p_ride_id": string }; Returns: number

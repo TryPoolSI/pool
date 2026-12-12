@@ -11,7 +11,7 @@ import {
   openAndCheck,
   visit,
 } from "./helpers.mjs";
-import { authenticatedRpc } from "./rpc.mjs";
+import { authenticatedRpc, designateOwnRecipient } from "./rpc.mjs";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const familyId = (url) => new URL(url).pathname.split("/").at(-1);
@@ -206,6 +206,7 @@ test("a driver adds and switches cars in one step, before and after saying yes, 
       p_starts_at: hoursFrom(start, 0), p_ends_at: hoursFrom(start, 1),
       p_child_ids: [child], p_invited_family_ids: [],
     });
+    await designateOwnRecipient(owner.page, ride, child, 1);
     const rideUrl = `/app/rides/${ride}`;
     const driverStatus = async () => {
       const [state] = await rpc(owner.page, "driver_status", { p_ride_id: ride });

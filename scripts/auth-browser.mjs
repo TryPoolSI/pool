@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   mkdtempSync,
   mkdirSync,
@@ -36,6 +37,8 @@ import {
 } from "./replacement-permissions.mjs";
 import { migrationDatabaseTests } from "./migration-database-tests.mjs";
 import { familyVehiclePermissionTests } from "./family-vehicle-permissions.mjs";
+import { notificationPermissionTests, notificationUpgradeIdentity } from "./notification-permissions.mjs";
+import { practiceHandoffPermissionTests, practiceHandoffUpgrade } from "./practice-handoff-permissions.mjs";
 import { rideMapPermissionTests } from "./ride-map-permissions.mjs";
 
 // No external URL/key options: this command can only use the fresh CLI project
@@ -300,16 +303,38 @@ try {
     status,
     readFileSync(migrationPath, "utf8"),
   );
+  const notificationMigration = "20261212000000_notifications.sql";
+  const practiceMigration = "20261212043838_practice_handoffs.sql";
+  cpSync("supabase/migrations", join(directory, "supabase/migrations"), {
+    recursive: true,
+    filter: (path) => !path.endsWith(".sql") || basename(path) < notificationMigration,
+  });
+  disposableSupabase(["db", "push", "--local", ...args], {
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  const verifyNotifications = await notificationUpgradeIdentity(status);
+  copyFileSync(join("supabase/migrations", notificationMigration), join(directory, "supabase/migrations", notificationMigration));
+  disposableSupabase(["db", "push", "--local", ...args], {
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  await verifyNotifications();
+  await verifyOneFamily();
+  await verifyCompletedR7();
+  await verifyR7();
+  await verifyR6();
+  const verifyPracticeUpgrade = await practiceHandoffUpgrade(status);
+  copyFileSync(join("supabase/migrations", practiceMigration),
+    join(directory, "supabase/migrations", practiceMigration));
+  disposableSupabase(["db", "push", "--local", ...args], {
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  await verifyPracticeUpgrade();
   cpSync("supabase/migrations", join(directory, "supabase/migrations"), {
     recursive: true,
   });
   disposableSupabase(["db", "push", "--local", ...args], {
     stdio: ["ignore", "inherit", "inherit"],
   });
-  await verifyOneFamily();
-  await verifyCompletedR7();
-  await verifyR7();
-  await verifyR6();
   function generatedTypes() {
     const database = new URL(status.DB_URL);
     assert.equal(database.hostname, "127.0.0.1");
@@ -340,17 +365,29 @@ try {
       );
     }
   }
+  function schemaDigest() {
+    const dump = execFileSync("docker", [
+      "exec", `supabase_db_${project}`, "pg_dump", "-U", "postgres", "-d", "postgres",
+      "--schema-only", "--no-owner", "--schema=public", "--schema=pool_private",
+    ], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+    // Recent pg_dump versions randomize the restrict/unrestrict token.
+    const normalized = dump.replace(/^\\(?:un)?restrict .*$/gm, "");
+    return createHash("sha256").update(normalized).digest("hex");
+  }
+  const upgradedSchema = schemaDigest();
   const upgradedTypes = generatedTypes();
   const focusedBrowser = process.argv.includes("--membership-only");
   if (!focusedBrowser)
     disposableSupabase(["db", "reset", "--local", "--no-seed", ...args], {
       stdio: ["ignore", "ignore", "inherit"],
     });
+  if (!focusedBrowser)
+    assert.equal(schemaDigest(), upgradedSchema, "Clean and upgraded SQL schemas differ");
   const cleanTypes = focusedBrowser ? upgradedTypes : generatedTypes();
   assert.equal(
     cleanTypes,
     upgradedTypes,
-    "Clean and R2/R3/R4/R5/R6 upgrade schemas differ",
+    "Clean and upgraded generated types differ",
   );
   if (process.argv.includes("--write-types"))
     writeFileSync("src/lib/supabase/database.types.ts", cleanTypes);
@@ -407,9 +444,11 @@ try {
   await replacementPermissionTests(status, sql);
   await familyVehiclePermissionTests(status, sql);
   await rideMapPermissionTests(status, sql);
+  await notificationPermissionTests(status, sql);
+  await practiceHandoffPermissionTests(status, sql);
   await migrationDatabaseTests(status, sql);
   console.log(
-    `${focusedBrowser ? "R2 upgrade" : "Clean migrations and R2/R3/R4/R5/R6 upgrade"}, generated types and real-session permissions passed.`,
+    `${focusedBrowser ? "R2 upgrade" : "Clean and upgraded SQL schemas"}, generated types and real-session permissions passed.`,
   );
   if (
     process.argv.includes("--database-only") ||
@@ -511,7 +550,7 @@ try {
                     : process.argv.includes("--replacements-only")
                       ? ["tests/auth/replacements.spec.mjs"]
                       : process.argv.includes("--handoffs-only")
-                        ? ["tests/auth/handoffs.spec.mjs"]
+                        ? ["tests/auth/handoffs.spec.mjs", "tests/auth/practice-handoffs.spec.mjs"]
                         : process.argv.includes("--ride-maps-only")
                           ? ["tests/auth/ride-maps.spec.mjs"]
                           : process.argv.includes("--presentation-only")

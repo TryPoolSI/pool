@@ -152,18 +152,21 @@ function InvitationAcceptanceBody({
 export function PendingAccountInvitations({
   family,
   membershipReady,
+  target,
 }: {
   family: ActiveFamily | null | undefined;
   membershipReady: boolean;
+  target?: string;
 }) {
-  const pending = usePendingAccountInvitations();
+  const pending = usePendingAccountInvitations(target);
   const profile = useOwnDisplayName();
   const [issues, setIssues] = useState<
     Record<string, MembershipState["issue"]>
   >({});
 
-  if (pending.isPending || pending.isError || !pending.data?.length)
-    return null;
+  const pinned = pending.data?.pages[0]?.target;
+  const invitations = [...(pinned ? [pinned] : []), ...(pending.data?.pages.flatMap((page) => page.items) ?? [])];
+  if (!target && !pending.isError && !invitations.length) return null;
 
   return (
     <UI.Box
@@ -172,7 +175,17 @@ export function PendingAccountInvitations({
       style={{ gap: spacing.md, marginBottom: spacing.md }}
     >
       <UI.Heading2 style={{ marginBottom: 0 }}>Invitations for you</UI.Heading2>
-      {pending.data.map((invite: PendingAccountInvitation) => (
+      {pending.isPending && <UI.Loading>Loading invitations…</UI.Loading>}
+      {pending.isError && (
+        <>
+          <UI.Paragraph role="alert">{pending.error.message}</UI.Paragraph>
+          <UI.Button onPress={() => void pending.refetch()}>Try again</UI.Button>
+        </>
+      )}
+      {target && pending.isSuccess && !pinned && (
+        <UI.Paragraph role="status">This invitation is no longer available.</UI.Paragraph>
+      )}
+      {invitations.map((invite: PendingAccountInvitation) => (
         <UI.Section key={invite.id} style={card}>
           <InvitationSummaryHeader
             kind={invite.kind}
@@ -205,6 +218,11 @@ export function PendingAccountInvitations({
           />
         </UI.Section>
       ))}
+      {pending.hasNextPage && (
+        <UI.Button disabled={pending.isFetching} busy={pending.isFetchingNextPage} onPress={() => void pending.fetchNextPage()}>
+          Show more invitations
+        </UI.Button>
+      )}
     </UI.Box>
   );
 }

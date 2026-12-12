@@ -283,7 +283,7 @@ test("R8 shared layouts retain desktop composition, mobile navigation, keyboard 
     const iconOffsets = await sidebar.locator("a svg").evaluateAll((icons) =>
       icons.map((icon) => icon.getBoundingClientRect().left),
     );
-    expect(iconOffsets).toHaveLength(4);
+    expect(iconOffsets).toHaveLength(5);
     expect(new Set(iconOffsets).size).toBe(1);
     // Setup lives in the sidebar. The account row opens account controls.
     const setup = page.getByRole("navigation", { name: "Your setup", exact: true });

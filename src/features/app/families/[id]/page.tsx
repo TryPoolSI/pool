@@ -21,6 +21,7 @@ import {
 } from "../../membership-form";
 import { InvitationList } from "../../invitation-list";
 import { FamilyChildren } from "../family-children";
+import { PracticeSettingsLink } from "../../handoffs/settings";
 import { FamilyVehicleSetup } from "../family-vehicle-setup";
 
 async function loadFamilyPage({ params }: { params: Promise<{ id: string }> }) {
@@ -88,6 +89,7 @@ const FamilyPage = createScreen(
           userId={user.id}
           familyId={id}
         />
+        <PracticeSettingsLink familyId={id} />
         <FamilyVehicleSetup
           key={`vehicles:${user.id}:${id}`}
           userId={user.id}

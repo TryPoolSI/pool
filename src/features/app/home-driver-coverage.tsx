@@ -6,6 +6,7 @@ import type { DriverStatus } from "@/lib/drivers";
 import { createClient } from "@/lib/supabase/client";
 import { rideTimeShort, type RideOffer } from "@/lib/rides";
 import { rideSummary } from "@/lib/ride-state";
+import { useNotificationSummary } from "@/services/notifications";
 import { useSession } from "@/services/session";
 import { colors, spacing, styles } from "@/ui/styles";
 import { EmptyState, Icon } from "./presentation";
@@ -53,41 +54,12 @@ type UncoveredRide = CoverageRide & {
   riderCount?: number;
 };
 
-// Rides where this account has a move: an invitation to answer, a request to
-// drive or a child to receive. Today owns the full list; Home
-// only counts them. A failure here must not hide the rest, so it degrades to
-// "unknown" (null).
-async function loadWaiting(
-  client: ReturnType<typeof createClient>,
-  from: string,
-  until: string,
-) {
-  const [inbox, receipts, invited] = await Promise.all([
-    client.rpc("driver_inbox", { p_pending_only: true, p_limit: 26 }),
-    client.rpc("pending_handoff_receipts").limit(26),
-    client
-      .rpc("ride_offers", { p_from: from, p_until: until })
-      .select("id")
-      .eq("status", "invited")
-      .is("cancelled_at", null)
-      .limit(26),
-  ]);
-  if (inbox.error || receipts.error || invited.error)
-    return null;
-  return new Set([
-    ...inbox.data.map((item) => item.ride_id),
-    ...receipts.data.map((item) => item.ride_id),
-    ...invited.data.map((item) => item.id),
-  ]).size;
-}
-
 async function loadDriverCoverage() {
   const client = createClient();
   const now = Date.now();
   const from = new Date(now).toISOString();
   const until = new Date(now + weekInMilliseconds).toISOString();
   const rides = new Map<string, CoverageRide>();
-  const waiting = loadWaiting(client, from, until);
 
   // One ride can have several family offers. Include family_id to order those
   // rows consistently across pages before deduplicating the rides.
@@ -177,7 +149,7 @@ async function loadDriverCoverage() {
     if (circleRides) circleRides.push(uncovered);
     else ridesByCircle.set(ride.circle_id, [uncovered]);
   }
-  return { ridesByCircle, joinedByCircle, cars, waiting: await waiting };
+  return { ridesByCircle, joinedByCircle, cars };
 }
 
 function Banner({
@@ -220,6 +192,7 @@ export function HomeDriverCoverage({
   circles: { id: string; name: string }[];
 }) {
   const { user } = useSession();
+  const waiting = useNotificationSummary()?.home_reply_count ?? 0;
   const coverage = useQuery({
     queryKey: ["account", user?.id, "home-driver-coverage"],
     queryFn: loadDriverCoverage,
@@ -237,7 +210,7 @@ export function HomeDriverCoverage({
   if (coverage.isLoadingError) return loadError;
   if (coverage.isPending) return <UI.Loading />;
 
-  const { ridesByCircle, joinedByCircle, cars, waiting } = coverage.data;
+  const { ridesByCircle, joinedByCircle, cars } = coverage.data;
   const uncovered = circles
     .flatMap((circle) => ridesByCircle.get(circle.id) ?? [])
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
@@ -257,11 +230,11 @@ export function HomeDriverCoverage({
   return (
     <>
       {loadError}
-      {waiting !== null && waiting > 0 && (
+      {waiting > 0 && (
         <Banner
           tone="attention"
           icon="warning"
-          title={`${waiting > 25 ? "25+" : waiting} ${waiting === 1 ? "ride needs" : "rides need"} your reply`}
+          title={`${waiting > 25 ? "25+" : waiting} ${waiting === 1 ? "ride needs" : "rides need"} you`}
         >
           <Link className="button primary" href="/app/attention">
             See what’s waiting

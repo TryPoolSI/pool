@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { test, expect } from "@playwright/test";
 import { account, expectToast } from "./helpers.mjs";
-import { authenticatedRpc, sessionToken } from "./rpc.mjs";
+import { authenticatedRpc, designateOwnRecipient, sessionToken } from "./rpc.mjs";
 
 async function rpc(person, name, args) {
   const response = await authenticatedRpc(person.page, name, args);
@@ -76,7 +76,7 @@ async function expectRides(page, names) {
     await expect(rideLinks(page).nth(index)).toHaveAccessibleName(name);
 }
 const waitingBanner = (page) =>
-  page.getByRole("heading", { name: /rides? needs? your reply$/ });
+  page.getByRole("heading", { name: /rides? needs? you$/ });
 const offerButton = (scope) =>
   scope.getByRole("button", { name: "I’ll drive", exact: true });
 // Pool tells the families on a ride what changed instead of asking each one.
@@ -212,8 +212,7 @@ test("Home shows joined rides without confirmed coverage across circles", async 
         ...memberDriver,
       });
 
-      // The list of joined rides and the count of rides waiting on this adult
-      // are separate reads of the same endpoint.
+      // Joined coverage can fail independently of the notification summary.
       const offers = (status) => (url) =>
         url.pathname.endsWith("/rest/v1/rpc/ride_offers") &&
         url.searchParams.get("status") === `eq.${status}`;
@@ -275,7 +274,7 @@ test("Home shows joined rides without confirmed coverage across circles", async 
         coverage.getByRole("link", { name: "Schedule", exact: true }),
       ).toHaveAttribute("href", "/app/schedule");
       // The request to drive and the invitation are both waiting on this adult.
-      await expect(waitingBanner(page)).toHaveText("2 rides need your reply");
+      await expect(waitingBanner(page)).toHaveText("2 rides need you");
       await expect(
         page.getByRole("link", { name: "See what’s waiting" }),
       ).toHaveAttribute("href", "/app/attention");
@@ -286,11 +285,13 @@ test("Home shows joined rides without confirmed coverage across circles", async 
       ).toBe(true);
 
       // If the waiting count cannot be read, the rides still show.
-      await page.route(offers("invited"), (route) => route.abort(), { times: 1 });
+      const summaryUrl = "**/rest/v1/rpc/notification_summary";
+      await page.route(summaryUrl, (route) => route.abort());
       await page.reload();
       await expect(rideLinks(page)).toHaveCount(3);
       await expect(waitingBanner(page)).toHaveCount(0);
       await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+      await page.unroute(summaryUrl);
 
       // The driver's yes sets the ride: no family has to approve.
       expect(
@@ -309,7 +310,7 @@ test("Home shows joined rides without confirmed coverage across circles", async 
       ]);
       await expect(page.getByText("Pending pickup")).toHaveCount(0);
       await expect(offerButton(coverage)).toHaveCount(2);
-      await expect(waitingBanner(page)).toHaveText("1 ride needs your reply");
+      await expect(waitingBanner(page)).toHaveText("1 ride needs you");
 
       const [assignment] = await rpc(member, "driver_status", {
         p_ride_id: pending,
@@ -455,6 +456,10 @@ test("Home offers driving in one tap, and the offer sets the ride for every fami
         p_accept: true,
         p_child_ids: [guardianChild],
       });
+      await Promise.all([
+        ...ownChildren.map((child) => designateOwnRecipient(driver.page, ride, child, 2)),
+        designateOwnRecipient(guardian.page, ride, guardianChild, 2),
+      ]);
       return ride;
     }
     const ride = await joinedRide("Two-rider pickup", 4);
@@ -817,11 +822,12 @@ test("Home offers driving in one tap, and the offer sets the ride for every fami
       p_child_ids: [driverChild],
       p_invited_family_ids: [guardianFamily],
     });
+    await designateOwnRecipient(driver.page, unanswered, driverChild, 1);
     const revision = async (person) =>
       (await rpc(person, "ride_offer", { p_id: unanswered }))[0].revision;
     await guardian.page.goto("/app");
     await expect(waitingBanner(guardian.page)).toHaveText(
-      "1 ride needs your reply",
+      "1 ride needs you",
     );
     await expect(card(guardian, "Unanswered pickup")).toHaveCount(0);
     await driver.page.goto("/app");

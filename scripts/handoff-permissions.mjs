@@ -39,16 +39,16 @@ export async function setup(status) {
   let interval=0;
   // A planned ride with no driver asked yet. respond=false leaves family B's
   // invitation unanswered.
-  async function planned({two=true,respond=true}={}) {
-    const start = hoursFrom(firstRideStart, interval * 2);
-    const end = hoursFrom(firstRideStart, interval * 2 + 1);
+  async function planned({two=true,respond=true,startAt,endAt}={}) {
+    const start = startAt ?? hoursFrom(firstRideStart, interval * 2);
+    const end = endAt ?? hoursFrom(firstRideStart, interval * 2 + 1);
     interval++;
     const ride=await ok(a.db,"create_ride",{p_id:crypto.randomUUID(),p_family_id:a.family,p_circle_id:circle,p_pickup_summary:"R6 pickup",p_destination_summary:"R6 drop-off",p_pickup:"R6 private start",p_destination:"R6 private end",p_direction:"outbound",p_starts_at:start,p_ends_at:end,p_timezone:"UTC",p_child_ids:[children[0]],p_invited_family_ids:two?[b.family]:[]});
     if(two&&respond) await ok(b.db,"respond_to_ride_invitation",{p_ride_id:ride,p_family_id:b.family,p_revision:1,p_accept:true,p_child_ids:[children[1]]});
     return {ride,revision:two&&respond?2:1,two,start,end};
   }
-  async function proposed({two=true,driver=d,driverFamily=d.family}={}) {
-    const {ride,start,end}=await planned({two});
+  async function proposed({two=true,driver=d,driverFamily=d.family,startAt,endAt}={}) {
+    const {ride,start,end}=await planned({two,startAt,endAt});
     let vehicle=car;
     if(driver!==d) vehicle=await ok(driver.db,"save_vehicle",{p_id:crypto.randomUUID(),p_label:"Self car",p_passenger_seats:3,p_version:0,p_retire:false});
     const proposal=await ok(a.db,"propose_driver",{p_id:crypto.randomUUID(),p_ride_id:ride,p_family_id:a.family,p_revision:two?2:1,p_driver_id:driver.id,p_driver_family_id:driverFamily,p_vehicle_id:vehicle,p_vehicle_version:1});

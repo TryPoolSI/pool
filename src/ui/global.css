@@ -58,7 +58,15 @@ body {
 }
 @media (forced-colors: active) {
   [role="button"],
-  [role="checkbox"] {
+  [role="checkbox"],
+  [role="radio"] {
     border: 1px solid CanvasText;
+  }
+  [role="radio"][aria-checked="true"] {
+    border-color: Highlight;
+    outline: 1px solid Highlight;
+  }
+  [role="radio"]:focus-visible {
+    outline: 3px solid CanvasText;
   }
 }

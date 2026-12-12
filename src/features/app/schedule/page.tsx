@@ -15,6 +15,7 @@ import {
   type RideOffer,
 } from "@/lib/rides";
 import type { DriverStatus } from "@/lib/drivers";
+import { loadPracticeStatuses, practiceRideFacts, type PracticeStatus } from "@/services/practice-handoffs";
 import { rideSummary } from "@/lib/ride-state";
 import { useSession } from "@/services/session";
 import { PageHeading, EmptyState, Icon } from "../presentation";
@@ -71,16 +72,26 @@ async function loadPeriodRides(
     if (res.error) throw new Error(loadError);
     statuses.push(...res.data);
   }
-  return { offers, statuses };
+  const [practice, trips] = await Promise.all([
+    loadPracticeStatuses(rideIds),
+    Promise.all(Array.from({ length: Math.ceil(rideIds.length / 100) }, (_, batch) =>
+      client.from("ride_trips").select("ride_id,completed_at").in("ride_id", rideIds.slice(batch * 100, batch * 100 + 100)))),
+  ]);
+  if (trips.some((result) => result.error)) throw new Error(loadError);
+  return { offers, statuses, practice, trips: trips.flatMap((result) => result.data ?? []) };
 }
 
 function buildDayIndex(
   offers: RideOffer[],
   statuses: DriverStatus[],
+  practice: PracticeStatus[],
+  trips: { ride_id: string; completed_at: string | null }[],
   zone: string,
 ) {
   const statusByRide = new Map(statuses.map((item) => [item.ride_id, item]));
   const index = new Map<string, DaySummary>();
+  const tripByRide = new Map(trips.map((trip) => [trip.ride_id, trip]));
+  const now = Date.now();
   const marked = new Set<string>();
   for (const ride of offers) {
     const day = dateInZone(new Date(ride.starts_at), zone);
@@ -91,9 +102,14 @@ function buildDayIndex(
     }
     entry.allRides.push(ride);
     if (ride.cancelled_at || ride.status === "declined") continue;
+    const trip = tripByRide.get(ride.id);
     const summary = rideSummary({
       familyStatus: ride.status,
       status: statusByRide.get(ride.id),
+      ...practiceRideFacts(practice.filter((item) => item.ride_id === ride.id)),
+      started: !!trip,
+      completed: !!trip?.completed_at,
+      ended: Date.parse(ride.ends_at) <= now,
     });
     if (!marked.has(ride.id)) {
       entry.activeRides.push({ ride, summary });
@@ -397,8 +413,8 @@ export default function Schedule() {
     ],
     queryFn: async () => {
       const range = visibleDaysRange(periodStart, periodCount, zone);
-      const { offers, statuses } = await loadPeriodRides(range, mode);
-      return { dayIndex: buildDayIndex(offers, statuses, zone), statuses };
+      const { offers, statuses, practice, trips } = await loadPeriodRides(range, mode);
+      return { dayIndex: buildDayIndex(offers, statuses, practice, trips, zone), statuses };
     },
     enabled: ready && !sessionError,
     retry: false,
