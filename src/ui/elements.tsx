@@ -38,6 +38,7 @@ export type ElementProps = {
   role?: string;
   id?: string;
   tabIndex?: number;
+  maxFontSizeMultiplier?: number;
   "aria-label"?: string;
   "aria-labelledby"?: string;
   "aria-hidden"?: string | boolean;
@@ -177,6 +178,7 @@ function useStyledText(props: ElementProps, base?: TextStyle, role?: string) {
               : (props["aria-live"] as never)
         }
         selectable
+        maxFontSizeMultiplier={props.maxFontSizeMultiplier}
         style={resolved}
       >
         {props.children}

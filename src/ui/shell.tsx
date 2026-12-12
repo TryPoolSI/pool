@@ -161,6 +161,7 @@ function NavigationItem({
       <Icon name={icon} size={variant === "tab" ? 22 : 20} color={color} />
       <Text
         numberOfLines={1}
+        maxFontSizeMultiplier={variant === "tab" ? 1 : undefined}
         style={[
           styles.text,
           variant === "tab"
@@ -181,7 +182,15 @@ function NavigationItem({
 
 function BellIndicator({ badge }: { badge: ReturnType<typeof notificationBadge> }) {
   if (badge.count)
-    return <Text aria-hidden style={[styles.text, styles.caption, shellStyles.bellCount]}>{badge.count}</Text>;
+    return (
+      <Text
+        aria-hidden
+        allowFontScaling={false}
+        style={[styles.text, styles.caption, shellStyles.bellCount]}
+      >
+        {badge.count}
+      </Text>
+    );
   return badge.dot ? <View aria-hidden style={shellStyles.bellDot} /> : null;
 }
 

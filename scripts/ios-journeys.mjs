@@ -313,16 +313,36 @@ export async function nativeJourneys({ device, run, directory }) {
   }).trim();
   try {
     run("xcrun", ["simctl", "ui", device, "content_size", "accessibility-extra-extra-large"]);
+    const quiet = { text: "^Family and circle invitations, Quiet$" };
+    const belowHeader = { ...quiet, below: { text: "^Go back$" } };
     flow([
       {
         scrollUntilVisible: {
-          element: { text: "^Family and circle invitations, Quiet$" },
+          element: quiet,
           direction: "DOWN",
           timeout: 30000,
         },
       },
-      press("Family and circle invitations, Quiet"),
-      { scrollUntilVisible: { element: { text: "^Save$" }, direction: "DOWN", timeout: 30000 } },
+      // Maestro can find a radio underneath the fixed header. Bring it into
+      // the content area before tapping it and verify the selection.
+      {
+        runFlow: {
+          when: { notVisible: belowHeader },
+          commands: [
+            { swipe: { start: "62%, 30%", end: "62%, 60%", duration: 600 } },
+          ],
+        },
+      },
+      press(belowHeader),
+      { assertVisible: { ...quiet, checked: true } },
+      {
+        scrollUntilVisible: {
+          element: { text: "^Save$" },
+          direction: "DOWN",
+          speed: 85,
+          timeout: 90000,
+        },
+      },
       press("Save"),
       see("Notification settings saved."),
     ]);
