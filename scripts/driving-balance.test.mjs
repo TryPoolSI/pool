@@ -135,8 +135,11 @@ test("buildOpenDriveCandidates filters by circle, series rideIds, and sorts chro
 
   const circleScoped = buildOpenDriveCandidates(offers, details, { circleId: "c1" });
   assert.deepEqual(
-    circleScoped.map((item) => item.ride_id),
-    ["r1", "r2"],
+    circleScoped.map((item) => [item.ride_id, item.ride_revision]),
+    [
+      ["r1", 1],
+      ["r2", 1],
+    ],
   );
 
   const seriesScoped = buildOpenDriveCandidates(offers, details, {
@@ -152,6 +155,10 @@ test("summarizeBatchClaim and skipReasonLabel produce calm outcomes", () => {
   assert.equal(skipReasonLabel("already_covered"), "Someone else is already driving");
   assert.equal(skipReasonLabel("insufficient_seats"), "More riders than this car seats");
   assert.equal(skipReasonLabel("driver_unavailable"), "Overlaps another ride you’re driving");
+  assert.equal(
+    skipReasonLabel("ride_changed"),
+    "Ride details changed — review and try again",
+  );
   assert.equal(
     summarizeBatchClaim([
       { ride_id: "1", status: "claimed", reason: null, proposal_id: "p1" },
@@ -176,6 +183,7 @@ test("claimOpenDrivesAction validates inputs and maps RPC results and errors", a
   // Invalid inputs never reach RPC.
   const empty = await claimOpenDrivesAction({
     rideIds: [],
+    rideRevisions: [],
     vehicleId: car,
     vehicleVersion: 1,
     restraints: true,
@@ -185,11 +193,22 @@ test("claimOpenDrivesAction validates inputs and maps RPC results and errors", a
 
   const dup = await claimOpenDrivesAction({
     rideIds: [r1, r1],
+    rideRevisions: [1, 1],
     vehicleId: car,
     vehicleVersion: 1,
     restraints: true,
   });
   assert.ok(dup.error);
+  assert.equal(rpc.mock.callCount(), 0);
+
+  const mismatchedRevisions = await claimOpenDrivesAction({
+    rideIds: [r1, r2],
+    rideRevisions: [1],
+    vehicleId: car,
+    vehicleVersion: 1,
+    restraints: true,
+  });
+  assert.ok(mismatchedRevisions.error);
   assert.equal(rpc.mock.callCount(), 0);
 
   // Successful partial batch.
@@ -202,6 +221,7 @@ test("claimOpenDrivesAction validates inputs and maps RPC results and errors", a
   }));
   const ok = await claimOpenDrivesAction({
     rideIds: [r1, r2],
+    rideRevisions: [2, 3],
     vehicleId: car,
     vehicleVersion: 2,
     restraints: true,
@@ -219,6 +239,7 @@ test("claimOpenDrivesAction validates inputs and maps RPC results and errors", a
   }));
   const stale = await claimOpenDrivesAction({
     rideIds: [r1],
+    rideRevisions: [2],
     vehicleId: car,
     vehicleVersion: 1,
     restraints: true,

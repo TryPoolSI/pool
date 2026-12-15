@@ -108,6 +108,7 @@ $$;
 
 create function pool_private.claim_open_drives(
   p_ride_ids uuid[],
+  p_ride_revisions integer[],
   p_vehicle_id uuid,
   p_vehicle_version integer,
   p_restraints boolean
@@ -135,13 +136,16 @@ declare
   v_message text;
 begin
   if p_ride_ids is null
+    or p_ride_revisions is null
     or cardinality(p_ride_ids) = 0
     or cardinality(p_ride_ids) > 100
+    or cardinality(p_ride_revisions) <> cardinality(p_ride_ids)
     or p_vehicle_id is null
     or p_vehicle_version is null
     or p_vehicle_version < 1
     or p_restraints is null
     or exists (select 1 from unnest(p_ride_ids) x where x is null)
+    or exists (select 1 from unnest(p_ride_revisions) x where x is null or x < 1)
     or cardinality(p_ride_ids) <> (select count(distinct x) from unnest(p_ride_ids) x)
   then
     raise exception 'validation' using errcode = 'PT400';
@@ -176,8 +180,10 @@ begin
   -- Lock rides in deterministic UUID order to prevent deadlocks between
   -- concurrent batch callers while preserving the caller's order in output.
   for v_item in
-    select u.ride_id
-    from unnest(p_ride_ids) as u(ride_id)
+    select u.ride_id, rev.ride_revision
+    from unnest(p_ride_ids) with ordinality as u(ride_id, ord)
+    join unnest(p_ride_revisions) with ordinality as rev(ride_revision, ord)
+      on rev.ord = u.ord
     order by u.ride_id
   loop
     v_proposal_id := gen_random_uuid();
@@ -187,13 +193,14 @@ begin
         raise exception 'unavailable' using errcode = 'PT404';
       end if;
 
-      -- Re-check vehicle version under the per-ride flow via offer_to_drive,
-      -- which also validates seat capacity, conflicts, and race conditions.
+      -- Re-check vehicle version and reviewed ride revision under the per-ride
+      -- flow via offer_to_drive, which also validates seat capacity, conflicts,
+      -- and race conditions.
       perform pool_private.offer_to_drive(
         v_proposal_id,
         v_item.ride_id,
         v_family_id,
-        v_ride.revision,
+        v_item.ride_revision,
         p_vehicle_id,
         p_vehicle_version,
         v_vehicle.passenger_seats,
@@ -237,7 +244,11 @@ begin
         elsif v_errcode = 'PT409' and v_message = 'stale_or_cancelled' then
           v_results := v_results || jsonb_build_object(
             v_item.ride_id::text,
-            jsonb_build_object('status', 'skipped', 'reason', 'cancelled', 'proposal_id', null)
+            jsonb_build_object(
+              'status', 'skipped',
+              'reason', case when v_ride.cancelled_at is not null then 'cancelled' else 'ride_changed' end,
+              'proposal_id', null
+            )
           );
         elsif v_errcode = 'PT423' then
           v_results := v_results || jsonb_build_object(
@@ -273,6 +284,7 @@ end $$;
 
 create function public.claim_open_drives(
   p_ride_ids uuid[],
+  p_ride_revisions integer[],
   p_vehicle_id uuid,
   p_vehicle_version integer,
   p_restraints boolean
@@ -289,6 +301,7 @@ set search_path = ''
 as $$
   select * from pool_private.claim_open_drives(
     p_ride_ids,
+    p_ride_revisions,
     p_vehicle_id,
     p_vehicle_version,
     p_restraints
@@ -298,13 +311,13 @@ $$;
 revoke all on function
   pool_private.circle_driving_balance(uuid, integer),
   public.circle_driving_balance(uuid, integer),
-  pool_private.claim_open_drives(uuid[], uuid, integer, boolean),
-  public.claim_open_drives(uuid[], uuid, integer, boolean)
+  pool_private.claim_open_drives(uuid[], integer[], uuid, integer, boolean),
+  public.claim_open_drives(uuid[], integer[], uuid, integer, boolean)
 from public, anon, authenticated;
 
 grant execute on function
   pool_private.circle_driving_balance(uuid, integer),
   public.circle_driving_balance(uuid, integer),
-  pool_private.claim_open_drives(uuid[], uuid, integer, boolean),
-  public.claim_open_drives(uuid[], uuid, integer, boolean)
+  pool_private.claim_open_drives(uuid[], integer[], uuid, integer, boolean),
+  public.claim_open_drives(uuid[], integer[], uuid, integer, boolean)
 to authenticated;

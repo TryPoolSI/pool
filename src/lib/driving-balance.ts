@@ -28,6 +28,7 @@ export type OpenDriveOfferDetail = {
 
 export type OpenDriveCandidate = {
   ride_id: string;
+  ride_revision: number;
   circle_id: string;
   pickup_summary: string;
   destination_summary: string;
@@ -99,6 +100,8 @@ export function skipReasonLabel(reason: string | null): string {
       return "Ride has already started";
     case "roster_not_ready":
       return "Ride has no active riders";
+    case "ride_changed":
+      return "Ride details changed — review and try again";
     default:
       return "Couldn’t be claimed";
   }
@@ -165,6 +168,7 @@ export function buildOpenDriveCandidates(
     seen.add(offer.id);
     candidates.push({
       ride_id: offer.id,
+      ride_revision: detail.ride_revision,
       circle_id: offer.circle_id,
       pickup_summary: offer.pickup_summary,
       destination_summary: offer.destination_summary,

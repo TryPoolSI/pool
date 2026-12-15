@@ -768,7 +768,7 @@ isOneToOne: false
             }[]
                            },
 "claim_open_drives":
-{ Args: { "p_restraints": boolean,"p_ride_ids": (string)[],"p_vehicle_id": string,"p_vehicle_version": number }; Returns: {
+{ Args: { "p_restraints": boolean,"p_ride_ids": (string)[],"p_ride_revisions": (number)[],"p_vehicle_id": string,"p_vehicle_version": number }; Returns: {
               "proposal_id": string,"reason": string,"ride_id": string,"status": string
             }[]
                            },

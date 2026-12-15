@@ -123,6 +123,7 @@ test("OpenDrivesForm requires restraint confirmation and reports skipped rides i
       candidates={[
         {
           ride_id: ride1,
+          ride_revision: 2,
           circle_id: "c1",
           pickup_summary: "Oak St",
           destination_summary: "Soccer Field",
@@ -136,6 +137,7 @@ test("OpenDrivesForm requires restraint confirmation and reports skipped rides i
         },
         {
           ride_id: ride2,
+          ride_revision: 3,
           circle_id: "c1",
           pickup_summary: "Pine St",
           destination_summary: "Swim Club",
@@ -168,6 +170,7 @@ test("OpenDrivesForm requires restraint confirmation and reports skipped rides i
   await waitFor(() =>
     expect(claimOpenDrivesAction).toHaveBeenCalledWith({
       rideIds: [ride1, ride2],
+      rideRevisions: [2, 3],
       vehicleId: carId,
       vehicleVersion: 1,
       restraints: true,

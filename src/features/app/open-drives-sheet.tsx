@@ -152,7 +152,8 @@ export function OpenDrivesForm({
     setResults(null);
     try {
       const outcome = await claimOpenDrivesAction({
-        rideIds: activeSelectedIds,
+        rideIds: selectedRides.map((ride) => ride.ride_id),
+        rideRevisions: selectedRides.map((ride) => ride.ride_revision),
         vehicleId: car.id,
         vehicleVersion: car.version,
         restraints: needsRestraints ? restraintsConfirmed : true,

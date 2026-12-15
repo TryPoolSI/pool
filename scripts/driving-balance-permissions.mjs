@@ -135,6 +135,7 @@ export async function drivingBalancePermissionTests(status, sql) {
   await denied(anon, "circle_driving_balance", { p_circle_id: circle, p_days: 30 });
   await denied(anon, "claim_open_drives", {
     p_ride_ids: [crypto.randomUUID()],
+    p_ride_revisions: [1],
     p_vehicle_id: carA,
     p_vehicle_version: 1,
     p_restraints: true,
@@ -191,6 +192,7 @@ export async function drivingBalancePermissionTests(status, sql) {
   // Claim completedRecent as B, then complete handoffs.
   const recentClaim = await ok(b.db, "claim_open_drives", {
     p_ride_ids: [completedRecent],
+    p_ride_revisions: [2],
     p_vehicle_id: carB,
     p_vehicle_version: 1,
     p_restraints: true,
@@ -203,6 +205,7 @@ export async function drivingBalancePermissionTests(status, sql) {
   // Claim completedOlder as A.
   const olderClaim = await ok(a.db, "claim_open_drives", {
     p_ride_ids: [completedOlder],
+    p_ride_revisions: [2],
     p_vehicle_id: carA,
     p_vehicle_version: 1,
     p_restraints: true,
@@ -325,34 +328,93 @@ export async function drivingBalancePermissionTests(status, sql) {
   await denied(
     a.db,
     "claim_open_drives",
-    { p_ride_ids: [], p_vehicle_id: carA, p_vehicle_version: 1, p_restraints: true },
+    {
+      p_ride_ids: [],
+      p_ride_revisions: [],
+      p_vehicle_id: carA,
+      p_vehicle_version: 1,
+      p_restraints: true,
+    },
     "PT400",
   );
   await denied(
     a.db,
     "claim_open_drives",
-    { p_ride_ids: [openSmall, openSmall], p_vehicle_id: carA, p_vehicle_version: 1, p_restraints: true },
+    {
+      p_ride_ids: [openSmall, openSmall],
+      p_ride_revisions: [2, 2],
+      p_vehicle_id: carA,
+      p_vehicle_version: 1,
+      p_restraints: true,
+    },
     "PT400",
   );
   await denied(
     a.db,
     "claim_open_drives",
-    { p_ride_ids: [openSmall], p_vehicle_id: carA, p_vehicle_version: 1, p_restraints: false },
+    {
+      p_ride_ids: [openSmall, openLarge],
+      p_ride_revisions: [2],
+      p_vehicle_id: carA,
+      p_vehicle_version: 1,
+      p_restraints: true,
+    },
+    "PT400",
+  );
+  await denied(
+    a.db,
+    "claim_open_drives",
+    {
+      p_ride_ids: [openSmall],
+      p_ride_revisions: [2],
+      p_vehicle_id: carA,
+      p_vehicle_version: 1,
+      p_restraints: false,
+    },
     "PT422",
   );
   // Unowned vehicle denied.
   await denied(
     a.db,
     "claim_open_drives",
-    { p_ride_ids: [openSmall], p_vehicle_id: carB, p_vehicle_version: 1, p_restraints: true },
+    {
+      p_ride_ids: [openSmall],
+      p_ride_revisions: [2],
+      p_vehicle_id: carB,
+      p_vehicle_version: 1,
+      p_restraints: true,
+    },
     "PT404",
   );
   // Stale vehicle version denied.
   await denied(
     a.db,
     "claim_open_drives",
-    { p_ride_ids: [openSmall], p_vehicle_id: carA, p_vehicle_version: 2, p_restraints: true },
+    {
+      p_ride_ids: [openSmall],
+      p_ride_revisions: [2],
+      p_vehicle_id: carA,
+      p_vehicle_version: 2,
+      p_restraints: true,
+    },
     "PT409",
+  );
+
+  // Stale ride revision is skipped rather than claiming changed riders/restraints.
+  const staleRevisionBatch = await ok(a.db, "claim_open_drives", {
+    p_ride_ids: [openSmall],
+    p_ride_revisions: [1],
+    p_vehicle_id: smallCarA,
+    p_vehicle_version: 1,
+    p_restraints: true,
+  });
+  assert.deepEqual(
+    staleRevisionBatch.map((row) => ({
+      ride_id: row.ride_id,
+      status: row.status,
+      reason: row.reason,
+    })),
+    [{ ride_id: openSmall, status: "skipped", reason: "ride_changed" }],
   );
 
   // Per-ride capacity & time-overlap skipping without failing the batch:
@@ -360,6 +422,7 @@ export async function drivingBalancePermissionTests(status, sql) {
   // openOverlap (overlaps openSmall) skipped (driver_unavailable).
   const batchCapacity = await ok(a.db, "claim_open_drives", {
     p_ride_ids: [openSmall, openLarge, openOverlap],
+    p_ride_revisions: [2, 2, 2],
     p_vehicle_id: smallCarA,
     p_vehicle_version: 1,
     p_restraints: true,
@@ -380,6 +443,7 @@ export async function drivingBalancePermissionTests(status, sql) {
   // Already-covered ride is skipped while remaining open ride succeeds.
   const batchAlreadyCovered = await ok(b.db, "claim_open_drives", {
     p_ride_ids: [openSmall, openLarge],
+    p_ride_revisions: [2, 2],
     p_vehicle_id: carB,
     p_vehicle_version: 1,
     p_restraints: true,
@@ -403,12 +467,14 @@ export async function drivingBalancePermissionTests(status, sql) {
   const [raceA, raceB] = await Promise.all([
     a.db.rpc("claim_open_drives", {
       p_ride_ids: [race1, race2],
+      p_ride_revisions: [2, 2],
       p_vehicle_id: carA,
       p_vehicle_version: 1,
       p_restraints: true,
     }),
     b.db.rpc("claim_open_drives", {
       p_ride_ids: [race2, race1],
+      p_ride_revisions: [2, 2],
       p_vehicle_id: carB,
       p_vehicle_version: 1,
       p_restraints: true,
@@ -451,6 +517,7 @@ export async function drivingBalancePermissionTests(status, sql) {
     "claim_open_drives",
     {
       p_ride_ids: [memberTestRide],
+      p_ride_revisions: [3],
       p_vehicle_id: carC,
       p_vehicle_version: 1,
       p_restraints: true,

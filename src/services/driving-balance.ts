@@ -112,11 +112,13 @@ export async function loadOpenDrives(options?: {
 
 export async function claimOpenDrivesAction({
   rideIds,
+  rideRevisions,
   vehicleId,
   vehicleVersion,
   restraints,
 }: {
   rideIds: string[];
+  rideRevisions: number[];
   vehicleId: string;
   vehicleVersion: number;
   restraints: boolean;
@@ -128,10 +130,13 @@ export async function claimOpenDrivesAction({
 
     if (
       !Array.isArray(rideIds) ||
+      !Array.isArray(rideRevisions) ||
       rideIds.length === 0 ||
       rideIds.length > 100 ||
+      rideRevisions.length !== rideIds.length ||
       new Set(rideIds).size !== rideIds.length ||
       !rideIds.every((id) => uuidPattern.test(id)) ||
+      !rideRevisions.every((rev) => Number.isSafeInteger(rev) && rev >= 1) ||
       !uuidPattern.test(vehicleId) ||
       !Number.isSafeInteger(vehicleVersion) ||
       vehicleVersion < 1 ||
@@ -142,6 +147,7 @@ export async function claimOpenDrivesAction({
 
     const { data, error } = await client.rpc("claim_open_drives", {
       p_ride_ids: rideIds,
+      p_ride_revisions: rideRevisions,
       p_vehicle_id: vehicleId,
       p_vehicle_version: vehicleVersion,
       p_restraints: restraints,
