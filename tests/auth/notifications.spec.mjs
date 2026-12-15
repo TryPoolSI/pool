@@ -164,6 +164,9 @@ test("one inbox follows invitation and ride decisions across two accounts", asyn
 
     await driver.page.goto(settings);
     await expect(
+      driver.page.getByRole("heading", { name: "Push alerts on your devices" }),
+    ).toBeVisible();
+    await expect(
       driver.page
         .getByRole("radiogroup", { name: "Ride cancellations" })
         .getByRole("radio", { name: "On" }),

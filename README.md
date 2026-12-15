@@ -11,8 +11,9 @@ Adults can manage families/circles and manual invitations, register children and
 vehicles, plan single or recurring ride series (weekly schedules or `.ics`/CSV team
 imports) with batch family responses, explicitly accept driving and consent for
 their own children, request driver replacements, and report pickup/arrival and
-guardian receipt per child. GPS, push notifications, and offline writes are not
-implemented.
+guardian receipt per child. Opt-in Web Push and iOS push dispatch
+(`backend/push-dispatch`) can deliver On-topic notification alerts per registered
+device. GPS and offline writes are not implemented.
 
 Joined families can reuse a ride for the return trip or following week, review
 the prefilled plan, and collect fresh approvals for the new ride. Account → Ride

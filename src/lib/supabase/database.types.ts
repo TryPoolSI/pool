@@ -809,6 +809,9 @@ isOneToOne: false
               "family_id": string,"family_name": string
             }[]
                            },
+"claim_push_deliveries":
+{ Args: { "p_limit"?: number }; Returns: Json
+                           },
 "confirm_handoff":
 { Args: { "p_child_id": string,"p_request_id": string,"p_revision": number,"p_ride_id": string,"p_version": number }; Returns: string
                            },
@@ -968,8 +971,17 @@ isOneToOne: false
 "propose_driver":
 { Args: { "p_driver_family_id": string,"p_driver_id": string,"p_family_id": string,"p_id": string,"p_revision": number,"p_ride_id": string,"p_vehicle_id": string,"p_vehicle_version": number }; Returns: string
                            },
+"push_devices":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "record_pickup":
 { Args: { "p_child_id": string,"p_request_id": string,"p_revision": number,"p_ride_id": string,"p_version": number }; Returns: string
+                           },
+"record_push_outcome":
+{ Args: { "p_outcomes": Json }; Returns: number
+                           },
+"register_push_device":
+{ Args: { "p_device_label": string,"p_expo_token"?: string,"p_platform": string,"p_transport": string,"p_web_auth"?: string,"p_web_endpoint"?: string,"p_web_p256dh"?: string }; Returns: Json
                            },
 "remove_circle_family":
 { Args: { "p_circle_id": string,"p_family_id": string }; Returns: undefined
@@ -1003,6 +1015,9 @@ isOneToOne: false
                            },
 "revoke_own_consent":
 { Args: { "p_child_ids": (string)[],"p_family_id": string,"p_id": string,"p_revision": number }; Returns: string
+                           },
+"revoke_push_device":
+{ Args: { "p_device_id"?: string,"p_token"?: string }; Returns: Json
                            },
 "ride_map_snapshot":
 { Args: { "p_render"?: boolean,"p_ride_id": string }; Returns: Json
