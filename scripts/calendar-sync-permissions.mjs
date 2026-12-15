@@ -193,7 +193,28 @@ export async function calendarSyncPermissionTests(status, sql) {
   );
   assert.equal((await ok(invitee.db, "calendar_feed_status")).active, false);
 
+  // Disabled (banned or soft-deleted) accounts cannot fetch rides via an active feed token.
+  const ownerFeed = await ok(owner.db, "rotate_calendar_feed_token", {
+    p_include_invited: false,
+  });
+  const ownerDigest = createHash("sha256").update(ownerFeed.token).digest("hex");
+  assert.equal(
+    (await ok(admin, "calendar_feed_for_token", { p_token_digest: ownerDigest })).rides.length,
+    1,
+  );
+  sql(`update auth.users set banned_until = now() + interval '1 hour' where id = '${owner.id}'`);
+  assert.equal(
+    await ok(admin, "calendar_feed_for_token", { p_token_digest: ownerDigest }),
+    null,
+  );
+  sql(`update auth.users set banned_until = null, deleted_at = now() where id = '${owner.id}'`);
+  assert.equal(
+    await ok(admin, "calendar_feed_for_token", { p_token_digest: ownerDigest }),
+    null,
+  );
+  sql(`update auth.users set deleted_at = null where id = '${owner.id}'`);
+
   console.log(
-    "Calendar sync real-session permission checks passed: token hashing, strict coarse fields, invited toggle, rotation, membership removal, and revocation.",
+    "Calendar sync real-session permission checks passed: token hashing, strict coarse fields, invited toggle, rotation, membership removal, revocation, and disabled-account rejection.",
   );
 }

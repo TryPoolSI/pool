@@ -19,7 +19,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_actor uuid := auth.uid();
+  v_actor uuid := pool_private.actor();
   v_row public.calendar_feed_tokens%rowtype;
 begin
   if v_actor is null then
@@ -56,7 +56,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_actor uuid := auth.uid();
+  v_actor uuid := pool_private.actor();
   v_token text;
   v_digest text;
   v_last4 text;
@@ -126,7 +126,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_actor uuid := auth.uid();
+  v_actor uuid := pool_private.actor();
   v_row public.calendar_feed_tokens%rowtype;
 begin
   if v_actor is null then
@@ -167,7 +167,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_actor uuid := auth.uid();
+  v_actor uuid := pool_private.actor();
   v_replacement_digest text;
 begin
   if v_actor is null then
@@ -208,11 +208,18 @@ begin
     return null;
   end if;
 
-  select *
+  select t.*
   into v_token
-  from public.calendar_feed_tokens
-  where token_digest = p_token_digest
-    and revoked_at is null;
+  from public.calendar_feed_tokens t
+  join auth.users u
+    on u.id = t.user_id
+  where t.token_digest = p_token_digest
+    and t.revoked_at is null
+    and u.email_confirmed_at is not null
+    and u.email is not null
+    and not u.is_anonymous
+    and u.deleted_at is null
+    and (u.banned_until is null or u.banned_until <= now());
 
   if not found then
     return null;
