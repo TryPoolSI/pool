@@ -167,3 +167,51 @@ test("parseTeamSchedule parses CSV schedules with headers and flexible times", (
   assert.equal(parsed.occurrences[0].locationHint, "Oak Park, Field 1");
   assert.equal(parsed.occurrences[0].eventTitle, "Opening Day");
 });
+
+test("parseTeamSchedule expands ICS RRULE/RDATE, excludes EXDATE, and warns on unsupported rules", () => {
+  const ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "BEGIN:VEVENT",
+    "SUMMARY:Weekly Practice",
+    "DTSTART;TZID=America/Denver:20261010T090000",
+    "DTEND;TZID=America/Denver:20261010T103000",
+    "RRULE:FREQ=WEEKLY;COUNT=4",
+    "EXDATE;TZID=America/Denver:20261010T090000",
+    "RDATE;TZID=America/Denver:20261014T090000",
+    "END:VEVENT",
+    "BEGIN:VEVENT",
+    "SUMMARY:Monthly Meeting",
+    "DTSTART:20261015T150000Z",
+    "DTEND:20261015T160000Z",
+    "RRULE:FREQ=MONTHLY;COUNT=2",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+
+  const parsed = parseTeamSchedule(ics, {
+    timezone: "America/Denver",
+    pickupOffsetMinutes: 15,
+    driveDurationMinutes: 30,
+    direction: "outbound",
+    pickupSummary: "Home",
+    destinationSummary: "Field",
+    pickup: "Home",
+    destination: "Field",
+  });
+
+  // 4 weekly dates (Oct 10, 17, 24, 31) - Oct 10 (EXDATE) + Oct 14 (RDATE) = 4 occurrences
+  assert.equal(parsed.occurrences.length, 4);
+  assert.deepEqual(
+    parsed.occurrences.map((o) => o.startsAt),
+    [
+      "2026-10-14T14:45:00.000Z",
+      "2026-10-17T14:45:00.000Z",
+      "2026-10-24T14:45:00.000Z",
+      "2026-10-31T14:45:00.000Z",
+    ],
+  );
+  assert.equal(parsed.warnings.length, 1);
+  assert.match(parsed.warnings[0], /Monthly Meeting/);
+  assert.match(parsed.warnings[0], /MONTHLY/i);
+});

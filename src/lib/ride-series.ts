@@ -272,13 +272,33 @@ function unescapeIcsText(value: string): string {
     .trim();
 }
 
+type ParsedIcsDateTime = {
+  instant?: string;
+  allDay?: boolean;
+  dateStr?: string;
+  timeStr?: string;
+  zone?: string;
+  isUtc?: boolean;
+  warning?: string;
+};
+
 function parseIcsDateTime(
   rawValue: string,
   params: string,
   fallbackZone: string,
-): { instant?: string; allDay?: boolean; warning?: string } {
+): ParsedIcsDateTime {
   const val = rawValue.trim();
-  if (/VALUE=DATE(?=[;:]|$)/i.test(params) || /^\d{8}$/.test(val)) {
+  const dateOnlyMatch = /^(\d{4})(\d{2})(\d{2})$/.exec(val);
+  if (/VALUE=DATE(?=[;:]|$)/i.test(params) || dateOnlyMatch) {
+    if (dateOnlyMatch) {
+      const [, y, m, d] = dateOnlyMatch;
+      try {
+        localDate(`${y}-${m}-${d}`);
+        return { allDay: true, dateStr: `${y}-${m}-${d}` };
+      } catch {
+        return { warning: `Ignored invalid date "${val}".` };
+      }
+    }
     return { allDay: true };
   }
   const utcMatch = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?Z$/.exec(val);
@@ -286,7 +306,13 @@ function parseIcsDateTime(
     const [, y, m, d, hh, mm, ss = "00"] = utcMatch;
     const ms = Date.parse(`${y}-${m}-${d}T${hh}:${mm}:${ss}Z`);
     if (!Number.isFinite(ms)) return { warning: `Ignored invalid date "${val}".` };
-    return { instant: new Date(ms).toISOString() };
+    return {
+      instant: new Date(ms).toISOString(),
+      dateStr: `${y}-${m}-${d}`,
+      timeStr: `${hh}:${mm}:${ss}`,
+      zone: "UTC",
+      isUtc: true,
+    };
   }
   const localMatch = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?$/.exec(val);
   if (!localMatch) {
@@ -307,11 +333,209 @@ function parseIcsDateTime(
   try {
     return {
       instant: zonedInstant(`${y}-${m}-${d}T${hh}:${mm}`, zone, "earlier"),
+      dateStr: `${y}-${m}-${d}`,
+      timeStr: `${hh}:${mm}`,
+      zone,
+      isUtc: false,
       warning,
     };
   } catch {
     return { warning: `Skipped ${y}-${m}-${d} ${hh}:${mm}: invalid or skipped time.` };
   }
+}
+
+const ICS_WEEKDAY_TO_ISO: Record<string, number> = {
+  MO: 1,
+  TU: 2,
+  WE: 3,
+  TH: 4,
+  FR: 5,
+  SA: 6,
+  SU: 7,
+};
+
+const ICS_WEEKDAY_TO_UTC_DAY: Record<string, number> = {
+  SU: 0,
+  MO: 1,
+  TU: 2,
+  WE: 3,
+  TH: 4,
+  FR: 5,
+  SA: 6,
+};
+
+function expandIcsRrule(
+  rruleRaw: string,
+  start: ParsedIcsDateTime,
+  fallbackZone: string,
+  eventLabel: string,
+): { instances?: { startMs: number; dateStr: string }[]; warning?: string } {
+  if (!start.instant || !start.dateStr || !start.timeStr) {
+    return { warning: `Skipped recurring event${eventLabel}: invalid start date.` };
+  }
+  const parts = new Map<string, string>();
+  for (const segment of rruleRaw.trim().split(";")) {
+    const trimmed = segment.trim();
+    if (!trimmed) continue;
+    const eqIdx = trimmed.indexOf("=");
+    if (eqIdx === -1) {
+      return {
+        warning: `Skipped recurring event${eventLabel}: unsupported recurrence rule "${rruleRaw.trim()}".`,
+      };
+    }
+    parts.set(trimmed.slice(0, eqIdx).toUpperCase(), trimmed.slice(eqIdx + 1).toUpperCase());
+  }
+
+  const allowedKeys = new Set(["FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY", "WKST"]);
+  for (const key of parts.keys()) {
+    if (!allowedKeys.has(key)) {
+      return {
+        warning: `Skipped recurring event${eventLabel}: unsupported recurrence rule "${rruleRaw.trim()}".`,
+      };
+    }
+  }
+
+  const freq = parts.get("FREQ");
+  if (freq !== "DAILY" && freq !== "WEEKLY") {
+    return {
+      warning: `Skipped recurring event${eventLabel}: unsupported recurrence frequency "${freq ?? "unknown"}".`,
+    };
+  }
+
+  let interval = 1;
+  if (parts.has("INTERVAL")) {
+    const parsedInterval = Number(parts.get("INTERVAL"));
+    if (!Number.isInteger(parsedInterval) || parsedInterval < 1 || parsedInterval > 52) {
+      return {
+        warning: `Skipped recurring event${eventLabel}: unsupported recurrence interval.`,
+      };
+    }
+    interval = parsedInterval;
+  }
+
+  let count: number | undefined;
+  if (parts.has("COUNT")) {
+    const parsedCount = Number(parts.get("COUNT"));
+    if (!Number.isInteger(parsedCount) || parsedCount < 1) {
+      return {
+        warning: `Skipped recurring event${eventLabel}: invalid recurrence COUNT.`,
+      };
+    }
+    count = parsedCount;
+  }
+
+  let untilMs: number | undefined;
+  let untilDateOnly: string | undefined;
+  if (parts.has("UNTIL")) {
+    const rawUntil = parts.get("UNTIL")!;
+    if (/^\d{8}$/.test(rawUntil)) {
+      const y = rawUntil.slice(0, 4);
+      const m = rawUntil.slice(4, 6);
+      const d = rawUntil.slice(6, 8);
+      try {
+        localDate(`${y}-${m}-${d}`);
+        untilDateOnly = `${y}-${m}-${d}`;
+      } catch {
+        return {
+          warning: `Skipped recurring event${eventLabel}: invalid recurrence UNTIL.`,
+        };
+      }
+    } else {
+      const untilParsed = parseIcsDateTime(rawUntil, "", start.zone ?? fallbackZone);
+      if (!untilParsed.instant) {
+        return {
+          warning: `Skipped recurring event${eventLabel}: invalid recurrence UNTIL.`,
+        };
+      }
+      untilMs = Date.parse(untilParsed.instant);
+    }
+  }
+
+  if (count === undefined && untilMs === undefined && untilDateOnly === undefined) {
+    return {
+      warning: `Skipped recurring event${eventLabel}: recurring events require COUNT or UNTIL.`,
+    };
+  }
+
+  let byDaySet: Set<number> | null = null;
+  if (parts.has("BYDAY")) {
+    const tokens = parts.get("BYDAY")!.split(",").filter(Boolean);
+    if (!tokens.length) {
+      return {
+        warning: `Skipped recurring event${eventLabel}: invalid recurrence BYDAY.`,
+      };
+    }
+    byDaySet = new Set<number>();
+    for (const token of tokens) {
+      const iso = ICS_WEEKDAY_TO_ISO[token];
+      if (!iso) {
+        return {
+          warning: `Skipped recurring event${eventLabel}: unsupported recurrence BYDAY "${token}".`,
+        };
+      }
+      byDaySet.add(iso);
+    }
+  }
+
+  let wkst = 1; // Monday default per RFC 5545
+  if (parts.has("WKST")) {
+    const parsedWkst = ICS_WEEKDAY_TO_UTC_DAY[parts.get("WKST")!];
+    if (parsedWkst === undefined) {
+      return {
+        warning: `Skipped recurring event${eventLabel}: invalid recurrence WKST.`,
+      };
+    }
+    wkst = parsedWkst;
+  }
+
+  const startDateStr = start.dateStr;
+  const startUtcDay = localDate(startDateStr).getUTCDay();
+  const startWeekStartMs = localDate(
+    addDays(startDateStr, -((startUtcDay - wkst + 7) % 7)),
+  ).getTime();
+  const weeklyDays = byDaySet ?? new Set([isoWeekday(startDateStr)]);
+  const maxInstances = Math.min(
+    count ?? MAX_SERIES_OCCURRENCES + 1,
+    MAX_SERIES_OCCURRENCES + 1,
+  );
+  const maxDaysScan = 370;
+
+  const instances: { startMs: number; dateStr: string }[] = [];
+  for (let offset = 0; offset <= maxDaysScan; offset += 1) {
+    const day = offset === 0 ? startDateStr : addDays(startDateStr, offset);
+    if (untilDateOnly && day > untilDateOnly) break;
+
+    if (freq === "DAILY") {
+      if (offset % interval !== 0) continue;
+      if (byDaySet && !byDaySet.has(isoWeekday(day))) continue;
+    } else {
+      const utcDay = localDate(day).getUTCDay();
+      const weekStartMs = localDate(
+        addDays(day, -((utcDay - wkst + 7) % 7)),
+      ).getTime();
+      const weekDiff = Math.round((weekStartMs - startWeekStartMs) / (7 * 86_400_000));
+      if (weekDiff % interval !== 0 || !weeklyDays.has(isoWeekday(day))) continue;
+    }
+
+    let instMs: number;
+    if (start.isUtc) {
+      instMs = Date.parse(`${day}T${start.timeStr}Z`);
+    } else {
+      try {
+        instMs = Date.parse(
+          zonedInstant(`${day}T${start.timeStr}`, start.zone ?? fallbackZone, "earlier"),
+        );
+      } catch {
+        continue;
+      }
+    }
+
+    if (untilMs !== undefined && instMs > untilMs) break;
+    instances.push({ startMs: instMs, dateStr: day });
+    if (instances.length >= maxInstances) break;
+  }
+
+  return { instances };
 }
 
 function parseCsvLine(line: string): string[] {
@@ -384,6 +608,9 @@ function parseIcsEvents(
   let location: string | undefined;
   let startRaw: { val: string; params: string } | null = null;
   let endRaw: { val: string; params: string } | null = null;
+  let rrules: string[] = [];
+  let rdateRaws: { val: string; params: string }[] = [];
+  let exdateRaws: { val: string; params: string }[] = [];
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -395,10 +622,14 @@ function parseIcsEvents(
       location = undefined;
       startRaw = null;
       endRaw = null;
+      rrules = [];
+      rdateRaws = [];
+      exdateRaws = [];
       continue;
     }
     if (trimmed === "END:VEVENT") {
       if (inEvent && !cancelled && startRaw) {
+        const eventLabel = summary ? ` "${summary}"` : "";
         const startParsed = parseIcsDateTime(
           startRaw.val,
           startRaw.params,
@@ -406,23 +637,112 @@ function parseIcsEvents(
         );
         if (startParsed.warning) warnings.push(startParsed.warning);
         if (startParsed.allDay) {
-          warnings.push(
-            `Skipped all-day event${summary ? ` "${summary}"` : ""}.`,
-          );
+          warnings.push(`Skipped all-day event${eventLabel}.`);
         } else if (startParsed.instant) {
-          const startMs = Date.parse(startParsed.instant);
-          let endMs = startMs + 60 * 60_000;
+          const baseStartMs = Date.parse(startParsed.instant);
+          let durationMs = 60 * 60_000;
           if (endRaw) {
             const endParsed = parseIcsDateTime(
               endRaw.val,
               endRaw.params,
               fallbackZone,
             );
-            if (endParsed.instant && Date.parse(endParsed.instant) > startMs) {
-              endMs = Date.parse(endParsed.instant);
+            if (endParsed.instant && Date.parse(endParsed.instant) > baseStartMs) {
+              durationMs = Date.parse(endParsed.instant) - baseStartMs;
             }
           }
-          events.push({ startMs, endMs, title: summary, location });
+
+          let candidates: { startMs: number; dateStr: string }[] | null = [
+            {
+              startMs: baseStartMs,
+              dateStr:
+                startParsed.dateStr ??
+                dateInZone(new Date(baseStartMs), startParsed.zone ?? fallbackZone),
+            },
+          ];
+
+          if (rrules.length > 1) {
+            warnings.push(
+              `Skipped recurring event${eventLabel}: multiple RRULE properties are not supported.`,
+            );
+            candidates = null;
+          } else if (rrules.length === 1) {
+            const expanded = expandIcsRrule(
+              rrules[0],
+              startParsed,
+              fallbackZone,
+              eventLabel,
+            );
+            if (expanded.warning) warnings.push(expanded.warning);
+            candidates = expanded.instances ?? null;
+          }
+
+          if (candidates) {
+            const seenStartMs = new Set(candidates.map((c) => c.startMs));
+            for (const rdateRaw of rdateRaws) {
+              for (const token of rdateRaw.val.split(",")) {
+                const item = token.trim();
+                if (!item) continue;
+                const parsedRdate = parseIcsDateTime(
+                  item,
+                  rdateRaw.params,
+                  startParsed.zone ?? fallbackZone,
+                );
+                if (parsedRdate.warning) warnings.push(parsedRdate.warning);
+                if (parsedRdate.allDay) {
+                  warnings.push(
+                    `Skipped all-day RDATE "${item}" on event${eventLabel}.`,
+                  );
+                } else if (parsedRdate.instant) {
+                  const ms = Date.parse(parsedRdate.instant);
+                  if (!seenStartMs.has(ms)) {
+                    seenStartMs.add(ms);
+                    candidates.push({
+                      startMs: ms,
+                      dateStr:
+                        parsedRdate.dateStr ??
+                        dateInZone(new Date(ms), parsedRdate.zone ?? fallbackZone),
+                    });
+                  }
+                }
+              }
+            }
+
+            const excludedInstants = new Set<number>();
+            const excludedDates = new Set<string>();
+            for (const exRaw of exdateRaws) {
+              for (const token of exRaw.val.split(",")) {
+                const item = token.trim();
+                if (!item) continue;
+                const parsedEx = parseIcsDateTime(
+                  item,
+                  exRaw.params,
+                  startParsed.zone ?? fallbackZone,
+                );
+                if (parsedEx.warning) warnings.push(parsedEx.warning);
+                if (parsedEx.allDay && parsedEx.dateStr) {
+                  excludedDates.add(parsedEx.dateStr);
+                } else if (parsedEx.instant) {
+                  excludedInstants.add(Date.parse(parsedEx.instant));
+                }
+              }
+            }
+
+            for (const cand of candidates) {
+              if (
+                excludedInstants.has(cand.startMs) ||
+                excludedDates.has(cand.dateStr)
+              ) {
+                continue;
+              }
+              events.push({
+                startMs: cand.startMs,
+                endMs: cand.startMs + durationMs,
+                title: summary,
+                location,
+              });
+            }
+          }
         }
       }
       inEvent = false;
@@ -448,6 +768,12 @@ function parseIcsEvents(
       startRaw = { val: valPart, params };
     } else if (key === "DTEND") {
       endRaw = { val: valPart, params };
+    } else if (key === "RRULE") {
+      rrules.push(valPart);
+    } else if (key === "RDATE") {
+      rdateRaws.push({ val: valPart, params });
+    } else if (key === "EXDATE") {
+      exdateRaws.push({ val: valPart, params });
     }
   }
 
