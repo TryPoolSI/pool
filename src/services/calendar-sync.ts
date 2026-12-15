@@ -1,4 +1,5 @@
 import { Platform, Share } from "react-native";
+import { File, Paths } from "expo-file-system";
 import { useQuery } from "@tanstack/react-query";
 import { verifiedUser } from "@/lib/auth/identity";
 import {
@@ -195,9 +196,13 @@ export async function exportRideIcs(ride: SingleRideIcsInput): Promise<{
     return { filename, ics };
   }
 
+  const file = new File(Paths.cache, filename);
+  file.create({ overwrite: true });
+  await file.write(ics);
+
   await Share.share({
     title: `${ride.pickup_summary} → ${ride.destination_summary}`,
-    message: ics,
+    url: file.uri,
   });
   return { filename, ics };
 }

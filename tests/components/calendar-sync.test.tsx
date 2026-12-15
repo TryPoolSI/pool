@@ -1,12 +1,25 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import type { ReactNode } from "react";
+import { Platform, Share } from "react-native";
 import CalendarSyncPage from "@/features/app/account/calendar";
 import { queryClient } from "@/services/cache";
+import { exportRideIcs } from "@/services/calendar-sync";
 
 const mockRpc = jest.fn();
 const mockSetString = jest.fn();
+const mockFileCreate = jest.fn();
+const mockFileWrite = jest.fn();
 const mockAccount = "calendar-test-user";
+
+jest.mock("expo-file-system", () => ({
+  Paths: { cache: "file:///tmp/cache" },
+  File: jest.fn().mockImplementation((dir: string, name: string) => ({
+    uri: `${dir}/${name}`,
+    create: (...args: unknown[]) => mockFileCreate(...args),
+    write: (...args: unknown[]) => mockFileWrite(...args),
+  })),
+}));
 
 jest.mock("@/services/session", () => ({
   useSession: () => ({ user: { id: mockAccount }, ready: true, error: null }),
@@ -57,6 +70,9 @@ beforeEach(() => {
   });
   mockRpc.mockReset();
   mockSetString.mockReset();
+  mockFileCreate.mockReset();
+  mockFileWrite.mockReset();
+  mockFileWrite.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -161,4 +177,40 @@ test("calendar sync screen creates, toggles preference, rotates, and revokes fee
   expect(
     await screen.findByRole("button", { name: "Create calendar link" }),
   ).toBeTruthy();
+});
+
+test("exportRideIcs writes a temporary .ics file and shares its URL on iOS", async () => {
+  const originalOs = Platform.OS;
+  Object.defineProperty(Platform, "OS", { configurable: true, value: "ios" });
+  const shareSpy = jest
+    .spyOn(Share, "share")
+    .mockResolvedValue({ action: Share.sharedAction });
+
+  try {
+    const result = await exportRideIcs({
+      id: "11111111-1111-1111-1111-111111111111",
+      revision: 2,
+      starts_at: "2027-01-30T15:00:00Z",
+      ends_at: "2027-01-30T16:00:00Z",
+      timezone: "UTC",
+      direction: "return",
+      pickup_summary: "North Fields",
+      destination_summary: "Cedar Corner",
+      cancelled_at: null,
+      family_status: "driving",
+      is_driver: true,
+      has_driver: true,
+    });
+
+    expect(result.filename).toBe("pool-ride-2027-01-30.ics");
+    expect(mockFileCreate).toHaveBeenCalledWith({ overwrite: true });
+    expect(mockFileWrite).toHaveBeenCalledWith(result.ics);
+    expect(shareSpy).toHaveBeenCalledWith({
+      title: "North Fields → Cedar Corner",
+      url: "file:///tmp/cache/pool-ride-2027-01-30.ics",
+    });
+  } finally {
+    shareSpy.mockRestore();
+    Object.defineProperty(Platform, "OS", { configurable: true, value: originalOs });
+  }
 });
