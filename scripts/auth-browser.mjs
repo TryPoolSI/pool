@@ -40,6 +40,7 @@ import { familyVehiclePermissionTests } from "./family-vehicle-permissions.mjs";
 import { notificationPermissionTests, notificationUpgradeIdentity } from "./notification-permissions.mjs";
 import { practiceHandoffPermissionTests, practiceHandoffUpgrade } from "./practice-handoff-permissions.mjs";
 import { rideMapPermissionTests } from "./ride-map-permissions.mjs";
+import { rideCheckinPermissionTests } from "./ride-checkins-permissions.mjs";
 
 // No external URL/key options: this command can only use the fresh CLI project
 // it owns, on ports distinct from the developer's existing pool backend.
@@ -444,6 +445,7 @@ try {
   await replacementPermissionTests(status, sql);
   await familyVehiclePermissionTests(status, sql);
   await rideMapPermissionTests(status, sql);
+  await rideCheckinPermissionTests(status, sql);
   await notificationPermissionTests(status, sql);
   await practiceHandoffPermissionTests(status, sql);
   await migrationDatabaseTests(status, sql);
@@ -553,7 +555,9 @@ try {
                         ? ["tests/auth/handoffs.spec.mjs", "tests/auth/practice-handoffs.spec.mjs"]
                         : process.argv.includes("--ride-maps-only")
                           ? ["tests/auth/ride-maps.spec.mjs"]
-                          : process.argv.includes("--presentation-only")
+                          : process.argv.includes("--ride-checkins-only")
+                            ? ["tests/auth/ride-checkins.spec.mjs"]
+                            : process.argv.includes("--presentation-only")
                             ? ["tests/auth/presentation.spec.mjs"]
                             : process.argv.includes("--session-only")
                               ? [

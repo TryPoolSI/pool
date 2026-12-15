@@ -375,6 +375,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"ride_checkins": {
+                  Row: {
+                    "author_id": string,"author_role": string,"created_at": string,"id": string,"note": string | null,"preset": string,"ride_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_id": string,"author_role": string,"created_at"?: string,"id"?: string,"note"?: string | null,"preset": string,"ride_id": string
+                  }
+                  Update: {
+                    "author_id"?: string,"author_role"?: string,"created_at"?: string,"id"?: string,"note"?: string | null,"preset"?: string,"ride_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "ride_checkins_author_id_fkey"
+      columns: ["author_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ride_checkins_ride_id_fkey"
+      columns: ["ride_id"]
+isOneToOne: false
+      referencedRelation: "rides"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"ride_driver_consents": {
                   Row: {
                     "child_id": string,"consented_at": string,"driver_id": string,"family_id": string,"guardian_id": string,"proposal_id": string,"revoked_at": string | null,"ride_id": string,"ride_revision": number,"vehicle_id": string,"vehicle_version": number
@@ -915,6 +941,9 @@ isOneToOne: false
               "ride_id": string
             }[]
                            },
+"post_ride_checkin":
+{ Args: { "p_note"?: string,"p_preset": string,"p_ride_id": string }; Returns: Json
+                           },
 "propose_driver":
 { Args: { "p_driver_family_id": string,"p_driver_id": string,"p_family_id": string,"p_id": string,"p_revision": number,"p_ride_id": string,"p_vehicle_id": string,"p_vehicle_version": number }; Returns: string
                            },
@@ -950,6 +979,9 @@ isOneToOne: false
                            },
 "revoke_own_consent":
 { Args: { "p_child_ids": (string)[],"p_family_id": string,"p_id": string,"p_revision": number }; Returns: string
+                           },
+"ride_checkins":
+{ Args: { "p_ride_id": string }; Returns: Json
                            },
 "ride_map_snapshot":
 { Args: { "p_render"?: boolean,"p_ride_id": string }; Returns: Json
