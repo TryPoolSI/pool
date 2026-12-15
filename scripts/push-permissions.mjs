@@ -368,8 +368,9 @@ export async function pushPermissionTests(status, sql) {
     p_accept: true,
     p_child_ids: [childB],
   });
-  // Remove B's family from the circle before claiming.
-  await rpc(a.db, "remove_circle_family", {
+  // B's family leaves the circle before claiming: B loses ride push eligibility,
+  // and coordinator A receives the On-topic membership update even under service_role.
+  await rpc(b.db, "remove_circle_family", {
     p_circle_id: circle,
     p_family_id: b.family,
   });
@@ -384,6 +385,17 @@ export async function pushPermissionTests(status, sql) {
         item.payload.ride_id === newRide.ride,
     ),
     "Removed family must not receive push alerts for circle rides",
+  );
+  assert.ok(
+    claimedAfterRemoval.some(
+      (item) =>
+        item.device_id === regExpo.id &&
+        item.kind === "update" &&
+        item.topic === "membership" &&
+        item.payload.kind === "circle_left" &&
+        item.payload.circle_id === circle,
+    ),
+    "Circle coordinator must receive On-topic membership push alerts under service_role",
   );
 
   // 9. Outcome recording: delivered resets failure_count, 5 transient_errors auto-revoke, invalid_token revokes immediately.
