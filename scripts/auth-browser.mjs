@@ -551,8 +551,16 @@ try {
                       ? ["tests/auth/replacements.spec.mjs"]
                       : process.argv.includes("--handoffs-only")
                         ? ["tests/auth/handoffs.spec.mjs", "tests/auth/practice-handoffs.spec.mjs"]
-                        : process.argv.includes("--ride-maps-only")
-                          ? ["tests/auth/ride-maps.spec.mjs"]
+                        : process.argv.includes("--ride-maps-only") &&
+                            process.argv.includes("--notifications-only")
+                          ? [
+                              "tests/auth/ride-maps.spec.mjs",
+                              "tests/auth/notifications.spec.mjs",
+                            ]
+                          : process.argv.includes("--ride-maps-only")
+                            ? ["tests/auth/ride-maps.spec.mjs"]
+                            : process.argv.includes("--notifications-only")
+                              ? ["tests/auth/notifications.spec.mjs"]
                           : process.argv.includes("--presentation-only")
                             ? ["tests/auth/presentation.spec.mjs"]
                             : process.argv.includes("--session-only")

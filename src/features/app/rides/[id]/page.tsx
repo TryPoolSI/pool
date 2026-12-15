@@ -24,6 +24,7 @@ import { RideForm, ChildChoices, AddChildSheet } from "../../ride-form";
 import { AddVehicleForm, DriverForm } from "../../driver-form";
 import { AskDriverForm } from "../../ride-vehicles";
 import { HandoffPanel } from "../../handoff-panel";
+import { OpenInMapsAction } from "../../open-in-maps";
 import { RideLocationCard } from "../../ride-location-card";
 import { HomeDriverOffer, type OfferCar } from "../../home-driver-offer";
 import {
@@ -201,7 +202,12 @@ async function loadRideDetail({
             pickup={exact.data?.pickup ?? status.pickup_summary}
             destination={exact.data?.destination ?? status.destination_summary}
           />
-          {!exact.data && (
+          {exact.data ? (
+            <OpenInMapsAction
+              pickup={exact.data.pickup}
+              destination={exact.data.destination}
+            />
+          ) : (
             <UI.Paragraph style={plain}>
               You’ll see the addresses and who’s riding once you’re the driver.
             </UI.Paragraph>
@@ -814,7 +820,12 @@ const RideDetail = createScreen(
           pickup={exact?.pickup ?? offer.pickup_summary}
           destination={exact?.destination ?? offer.destination_summary}
         />
-        {!exact && (
+        {exact ? (
+          <OpenInMapsAction
+            pickup={exact.pickup}
+            destination={exact.destination}
+          />
+        ) : (
           <UI.Paragraph style={plain}>
             Join to see addresses and who’s riding.
           </UI.Paragraph>
