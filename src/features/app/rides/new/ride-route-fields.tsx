@@ -9,6 +9,7 @@ import {
 import { CommandForm } from "@/ui/command-form";
 import * as UI from "@/ui/elements";
 import { ActionDialog, Disclosure } from "../../presentation";
+import { MultiStopSetupFields } from "../../ride-stop-fields";
 
 // Hidden for live demos; set EXPO_PUBLIC_SHOW_SAVE_ROUTE=true to show it.
 const showSaveRoute = process.env.EXPO_PUBLIC_SHOW_SAVE_ROUTE === "true";
@@ -56,10 +57,12 @@ function SaveRouteForm({
 
 export function RideRouteFields({
   familyId,
+  familyName,
   initial,
   direction,
 }: {
   familyId: string;
+  familyName?: string;
   initial?: RouteLocations;
   direction?: string;
 }) {
@@ -185,6 +188,7 @@ export function RideRouteFields({
           />
         </UI.Label>
       </Disclosure>
+      <MultiStopSetupFields defaultStopLabel={familyName} />
       {showSaveRoute && canSave ? (
         <ActionDialog
           title="Save this route"

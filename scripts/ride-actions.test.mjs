@@ -411,3 +411,83 @@ test("a full car explains what to do and changes nothing else", async () => {
   );
   assert.match(frozen.error, /can’t change after the first pickup/);
 });
+test("createRide passes optional multi-stop flags and creator stops and validates stop inputs", async () => {
+  const result = await rideAction(
+    {},
+    form({
+      ...fields,
+      multi_stop_pickup: "yes",
+      pickup_stop_label: "Chen Home",
+      pickup_stop_address: "101 Maple St, Denver, CO",
+      multi_stop_dropoff: "yes",
+      dropoff_stop_address: "202 Elm St, Denver, CO",
+    }),
+  );
+  assert.equal(result.path, `/app/rides/${ride}`);
+  const [name, args] = rpc.mock.calls[0].arguments;
+  assert.equal(name, "create_ride");
+  assert.equal(args.p_multi_stop_pickup, true);
+  assert.equal(args.p_multi_stop_dropoff, true);
+  assert.equal(args.p_pickup_stop_label, "Chen Home");
+  assert.equal(args.p_pickup_stop_address, "101 Maple St, Denver, CO");
+  assert.equal(args.p_dropoff_stop_label, undefined);
+  assert.equal(args.p_dropoff_stop_address, "202 Elm St, Denver, CO");
+
+  rpc.mock.resetCalls();
+  const labelWithoutAddress = await rideAction(
+    {},
+    form({
+      ...fields,
+      multi_stop_pickup: "yes",
+      pickup_stop_label: "Only label",
+    }),
+  );
+  assert.match(labelWithoutAddress.error, /pickup stop address/);
+  assert.equal(rpc.mock.callCount(), 0);
+});
+test("setOwnRideRiders saves multi-stop updates for joined families and skips stops on withdrawal", async () => {
+  const updated = await rideAction(
+    {},
+    form({
+      command: "setOwnRideRiders",
+      ride_id: ride,
+      family_id: family,
+      revision: "1",
+      child_ids: [child],
+      stops_present: "yes",
+      initial_multi_stop_pickup: "no",
+      initial_multi_stop_dropoff: "no",
+      multi_stop_pickup: "yes",
+      pickup_stop_label: "Oak Home",
+      pickup_stop_address: "305 Oak St, Denver, CO",
+      default_stop_label: "Oak Family",
+    }),
+  );
+  assert.equal(updated.message, "Riders and stops updated");
+  assert.equal(rpc.mock.calls[0].arguments[0], "set_own_ride_riders");
+  assert.equal(rpc.mock.calls[1].arguments[0], "save_ride_stop");
+  assert.deepEqual(rpc.mock.calls[1].arguments[1], {
+    p_ride_id: ride,
+    p_family_id: family,
+    p_kind: "pickup",
+    p_label: "Oak Home",
+    p_address: "305 Oak St, Denver, CO",
+    p_enable_multi_stop: true,
+  });
+
+  rpc.mock.resetCalls();
+  const withdrawn = await rideAction(
+    {},
+    form({
+      command: "setOwnRideRiders",
+      ride_id: ride,
+      family_id: family,
+      revision: "2",
+      stops_present: "yes",
+      multi_stop_pickup: "yes",
+      pickup_stop_address: "305 Oak St, Denver, CO",
+    }),
+  );
+  assert.equal(withdrawn.message, "Riders updated");
+  assert.equal(rpc.mock.calls.filter((call) => call.arguments[0] === "save_ride_stop").length, 0);
+});
