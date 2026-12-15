@@ -418,8 +418,10 @@ export async function drivingBalancePermissionTests(status, sql) {
   );
 
   // Per-ride capacity & time-overlap skipping without failing the batch:
-  // smallCarA has 2 seats -> openSmall (2 riders) claimed, openLarge (3 riders) skipped (insufficient_seats),
-  // openOverlap (overlaps openSmall) skipped (driver_unavailable).
+  // smallCarA has 2 seats -> openLarge (3 riders) is skipped (insufficient_seats),
+  // and because rides are processed in deterministic UUID order, exactly one of
+  // the two overlapping rides (openSmall, openOverlap) is claimed while the
+  // other is skipped (driver_unavailable).
   const batchCapacity = await ok(a.db, "claim_open_drives", {
     p_ride_ids: [openSmall, openLarge, openOverlap],
     p_ride_revisions: [2, 2, 2],
@@ -428,21 +430,31 @@ export async function drivingBalancePermissionTests(status, sql) {
     p_restraints: true,
   });
   assert.deepEqual(
-    batchCapacity.map((row) => ({
-      ride_id: row.ride_id,
-      status: row.status,
-      reason: row.reason,
-    })),
-    [
-      { ride_id: openSmall, status: "claimed", reason: null },
-      { ride_id: openLarge, status: "skipped", reason: "insufficient_seats" },
-      { ride_id: openOverlap, status: "skipped", reason: "driver_unavailable" },
-    ],
+    batchCapacity.map((row) => row.ride_id),
+    [openSmall, openLarge, openOverlap],
   );
+  assert.deepEqual(
+    {
+      ride_id: batchCapacity[1].ride_id,
+      status: batchCapacity[1].status,
+      reason: batchCapacity[1].reason,
+    },
+    { ride_id: openLarge, status: "skipped", reason: "insufficient_seats" },
+  );
+  const overlapRows = [batchCapacity[0], batchCapacity[2]];
+  const claimedOverlapRows = overlapRows.filter(
+    (row) => row.status === "claimed" && row.reason === null,
+  );
+  const skippedOverlapRows = overlapRows.filter(
+    (row) => row.status === "skipped" && row.reason === "driver_unavailable",
+  );
+  assert.equal(claimedOverlapRows.length, 1);
+  assert.equal(skippedOverlapRows.length, 1);
+  const claimedOverlapRide = claimedOverlapRows[0].ride_id;
 
   // Already-covered ride is skipped while remaining open ride succeeds.
   const batchAlreadyCovered = await ok(b.db, "claim_open_drives", {
-    p_ride_ids: [openSmall, openLarge],
+    p_ride_ids: [claimedOverlapRide, openLarge],
     p_ride_revisions: [2, 2],
     p_vehicle_id: carB,
     p_vehicle_version: 1,
@@ -455,7 +467,7 @@ export async function drivingBalancePermissionTests(status, sql) {
       reason: row.reason,
     })),
     [
-      { ride_id: openSmall, status: "skipped", reason: "already_covered" },
+      { ride_id: claimedOverlapRide, status: "skipped", reason: "already_covered" },
       { ride_id: openLarge, status: "claimed", reason: null },
     ],
   );
