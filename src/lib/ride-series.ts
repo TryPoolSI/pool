@@ -588,10 +588,28 @@ function parseFlexibleTime(raw: string): string | null {
 
 type ParsedEvent = {
   startMs: number;
-  endMs: number;
+  endMs?: number;
   title?: string;
   location?: string;
 };
+
+function parseIcsDurationMs(rawValue: string): number | null {
+  const val = rawValue.trim();
+  const match =
+    /^\+?P(?:(\d+)W|(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?)$/i.exec(
+      val,
+    );
+  if (!match) return null;
+  const [, w, d, h, m, s] = match;
+  if (!w && !d && !h && !m && !s) return null;
+  const totalSeconds =
+    Number(w ?? 0) * 7 * 86_400 +
+    Number(d ?? 0) * 86_400 +
+    Number(h ?? 0) * 3_600 +
+    Number(m ?? 0) * 60 +
+    Number(s ?? 0);
+  return totalSeconds > 0 ? totalSeconds * 1_000 : null;
+}
 
 function parseIcsEvents(
   rawText: string,
@@ -608,6 +626,7 @@ function parseIcsEvents(
   let location: string | undefined;
   let startRaw: { val: string; params: string } | null = null;
   let endRaw: { val: string; params: string } | null = null;
+  let durationRaw: string | null = null;
   let rrules: string[] = [];
   let rdateRaws: { val: string; params: string }[] = [];
   let exdateRaws: { val: string; params: string }[] = [];
@@ -622,6 +641,7 @@ function parseIcsEvents(
       location = undefined;
       startRaw = null;
       endRaw = null;
+      durationRaw = null;
       rrules = [];
       rdateRaws = [];
       exdateRaws = [];
@@ -640,15 +660,25 @@ function parseIcsEvents(
           warnings.push(`Skipped all-day event${eventLabel}.`);
         } else if (startParsed.instant) {
           const baseStartMs = Date.parse(startParsed.instant);
-          let durationMs = 60 * 60_000;
+          let durationMs: number | undefined;
           if (endRaw) {
             const endParsed = parseIcsDateTime(
               endRaw.val,
               endRaw.params,
               fallbackZone,
             );
+            if (endParsed.warning) warnings.push(endParsed.warning);
             if (endParsed.instant && Date.parse(endParsed.instant) > baseStartMs) {
               durationMs = Date.parse(endParsed.instant) - baseStartMs;
+            }
+          } else if (durationRaw) {
+            const parsedDur = parseIcsDurationMs(durationRaw);
+            if (parsedDur !== null) {
+              durationMs = parsedDur;
+            } else {
+              warnings.push(
+                `Ignored unsupported DURATION "${durationRaw.trim()}" on event${eventLabel}.`,
+              );
             }
           }
 
@@ -737,7 +767,8 @@ function parseIcsEvents(
               }
               events.push({
                 startMs: cand.startMs,
-                endMs: cand.startMs + durationMs,
+                endMs:
+                  durationMs !== undefined ? cand.startMs + durationMs : undefined,
                 title: summary,
                 location,
               });
@@ -768,6 +799,8 @@ function parseIcsEvents(
       startRaw = { val: valPart, params };
     } else if (key === "DTEND") {
       endRaw = { val: valPart, params };
+    } else if (key === "DURATION") {
+      durationRaw = valPart;
     } else if (key === "RRULE") {
       rrules.push(valPart);
     } else if (key === "RDATE") {
@@ -809,7 +842,7 @@ function parseCsvEvents(
       localDate(dateStr);
       const startIso = zonedInstant(`${dateStr}T${startTimeStr}`, zone, "earlier");
       const startMs = Date.parse(startIso);
-      let endMs = startMs + 60 * 60_000;
+      let endMs: number | undefined;
       const endTimeStr = cols[2] ? parseFlexibleTime(cols[2]) : null;
       if (endTimeStr) {
         const endIso = zonedInstant(`${dateStr}T${endTimeStr}`, zone, "earlier");
@@ -885,30 +918,36 @@ export function parseTeamSchedule(
     });
 
     if (options.includeReturn) {
-      if (occurrences.length >= MAX_SERIES_OCCURRENCES) {
-        truncated = true;
-        break;
+      if (ev.endMs === undefined) {
+        parsed.warnings.push(
+          `Skipped return ride${ev.title ? ` for "${ev.title}"` : ""}: event has no end time or duration.`,
+        );
+      } else {
+        if (occurrences.length >= MAX_SERIES_OCCURRENCES) {
+          truncated = true;
+          break;
+        }
+        const rStartMs = ev.endMs;
+        const rEndMs = rStartMs + durationMin * 60_000;
+        const rStarts = new Date(rStartMs).toISOString();
+        const rEnds = new Date(rEndMs).toISOString();
+        const returnDirection: SeriesDirection =
+          options.direction === "outbound" ? "return" : "outbound";
+        occurrences.push({
+          key: `imp-${i}-${dayKey}-${returnDirection}-ret`,
+          selected: true,
+          direction: returnDirection,
+          startsAt: rStarts,
+          endsAt: rEnds,
+          dateLabel: rideWhen(rStarts, rEnds, zone, zone),
+          pickupSummary: destinationSummary,
+          destinationSummary: pickupSummary,
+          pickup: destination,
+          destination: pickup,
+          eventTitle: ev.title ? `${ev.title} (Return)` : undefined,
+          locationHint: ev.location,
+        });
       }
-      const rStartMs = ev.endMs;
-      const rEndMs = rStartMs + durationMin * 60_000;
-      const rStarts = new Date(rStartMs).toISOString();
-      const rEnds = new Date(rEndMs).toISOString();
-      const returnDirection: SeriesDirection =
-        options.direction === "outbound" ? "return" : "outbound";
-      occurrences.push({
-        key: `imp-${i}-${dayKey}-${returnDirection}-ret`,
-        selected: true,
-        direction: returnDirection,
-        startsAt: rStarts,
-        endsAt: rEnds,
-        dateLabel: rideWhen(rStarts, rEnds, zone, zone),
-        pickupSummary: destinationSummary,
-        destinationSummary: pickupSummary,
-        pickup: destination,
-        destination: pickup,
-        eventTitle: ev.title ? `${ev.title} (Return)` : undefined,
-        locationHint: ev.location,
-      });
     }
   }
 

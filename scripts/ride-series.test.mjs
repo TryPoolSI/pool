@@ -215,3 +215,44 @@ test("parseTeamSchedule expands ICS RRULE/RDATE, excludes EXDATE, and warns on u
   assert.match(parsed.warnings[0], /Monthly Meeting/);
   assert.match(parsed.warnings[0], /MONTHLY/i);
 });
+
+test("parseTeamSchedule reads ICS DURATION for return pickups and warns when event end is missing", () => {
+  const ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "BEGIN:VEVENT",
+    "SUMMARY:Long Practice",
+    "DTSTART;TZID=America/Denver:20261010T090000",
+    "DURATION:PT2H",
+    "END:VEVENT",
+    "BEGIN:VEVENT",
+    "SUMMARY:Open-Ended Scrimmage",
+    "DTSTART;TZID=America/Denver:20261017T090000",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+
+  const parsed = parseTeamSchedule(ics, {
+    timezone: "America/Denver",
+    pickupOffsetMinutes: 20,
+    driveDurationMinutes: 30,
+    direction: "outbound",
+    pickupSummary: "Home",
+    destinationSummary: "Fields",
+    pickup: "Home",
+    destination: "Fields",
+    includeReturn: true,
+  });
+
+  // Event 1: outbound + return (at 11:00 MDT = 17:00Z); Event 2: outbound only (no DTEND/DURATION)
+  assert.equal(parsed.occurrences.length, 3);
+  assert.equal(parsed.occurrences[0].direction, "outbound");
+  assert.equal(parsed.occurrences[0].startsAt, "2026-10-10T14:40:00.000Z");
+  assert.equal(parsed.occurrences[1].direction, "return");
+  assert.equal(parsed.occurrences[1].startsAt, "2026-10-10T17:00:00.000Z");
+  assert.equal(parsed.occurrences[1].endsAt, "2026-10-10T17:30:00.000Z");
+  assert.equal(parsed.occurrences[2].direction, "outbound");
+  assert.equal(parsed.occurrences[2].eventTitle, "Open-Ended Scrimmage");
+  assert.equal(parsed.warnings.length, 1);
+  assert.match(parsed.warnings[0], /Open-Ended Scrimmage/);
+});
