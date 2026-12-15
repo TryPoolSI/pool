@@ -38,6 +38,7 @@ import {
 import { migrationDatabaseTests } from "./migration-database-tests.mjs";
 import { familyVehiclePermissionTests } from "./family-vehicle-permissions.mjs";
 import { notificationPermissionTests, notificationUpgradeIdentity } from "./notification-permissions.mjs";
+import { pushPermissionTests } from "./push-permissions.mjs";
 import { practiceHandoffPermissionTests, practiceHandoffUpgrade } from "./practice-handoff-permissions.mjs";
 import { rideMapPermissionTests } from "./ride-map-permissions.mjs";
 
@@ -445,6 +446,7 @@ try {
   await familyVehiclePermissionTests(status, sql);
   await rideMapPermissionTests(status, sql);
   await notificationPermissionTests(status, sql);
+  await pushPermissionTests(status, sql);
   await practiceHandoffPermissionTests(status, sql);
   await migrationDatabaseTests(status, sql);
   console.log(
@@ -553,7 +555,9 @@ try {
                         ? ["tests/auth/handoffs.spec.mjs", "tests/auth/practice-handoffs.spec.mjs"]
                         : process.argv.includes("--ride-maps-only")
                           ? ["tests/auth/ride-maps.spec.mjs"]
-                          : process.argv.includes("--presentation-only")
+                          : process.argv.includes("--notifications-only")
+                            ? ["tests/auth/notifications.spec.mjs"]
+                            : process.argv.includes("--presentation-only")
                             ? ["tests/auth/presentation.spec.mjs"]
                             : process.argv.includes("--session-only")
                               ? [
