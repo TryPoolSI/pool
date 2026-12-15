@@ -211,7 +211,16 @@ function Planner({
 
 const OrdinaryPlanner = createScreen(loadNewRide, (model) => (
   <UI.Box className="ride-plan">
-    <PageHeading title="Plan a ride">
+    <PageHeading
+      title="Plan a ride"
+      action={
+        "circles" in model && model.circles?.length ? (
+          <Link className="button secondary" href="/app/rides/series/new">
+            Repeating or import →
+          </Link>
+        ) : undefined
+      }
+    >
       {"circles" in model && model.circles?.length === 1
         ? model.circles[0].name
         : undefined}

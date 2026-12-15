@@ -1,6 +1,6 @@
 # Notifications
 
-Notifications is the shared web and iOS inbox for signed-in adults, including people who have yet to create a profile or family. It refreshes on foreground and every 20 seconds while the app is visible. Delivery stays inside Pool. Account confirmation email and invitations that adults share themselves still work as before.
+Notifications is the shared web and iOS inbox for signed-in adults, including people who have yet to create a profile or family. It refreshes on foreground and every 20 seconds while the app is visible. Signed-in adults can also register devices in **Notification settings** for opt-in Web Push or iOS push delivery. Account confirmation email and invitations that adults share themselves still work as before.
 
 ## Needs you
 
@@ -38,3 +38,27 @@ Every read rechecks current account, family and circle access. Scoped history al
 The database stores source identities, membership periods and exact per-account acknowledgements for notification history. Responses have coarse route summaries and approved destination identifiers. Child identities, private addresses, invitation codes and contact details stay in their existing protected workflows. Grouped versions reflect the underlying occurrences, so a new sibling event is unread and an older acknowledgement can still apply to its original occurrences.
 
 The migration starts new update history at installation and can carry forward eligible announcements from the prior three days as read. It preserves prior RPCs for installed clients. The existing release pipeline applies the compatible migration before the application. Operational checks cover sanitized notification RPC failures, latency and the daily retention job. See [Deployment](deployment.md).
+
+## Push alert delivery
+
+Adults can opt in per device under **Notification settings → Push alerts on your devices**. Push delivery follows each account's topic settings strictly:
+
+- **On** topics trigger push alerts for newly arriving updates (recorded at or after `enabled_since`) and active **Needs you** responsibilities.
+- **Quiet** and **Off** topics stay inside Pool and never send push alerts.
+- Web Push endpoints must belong to a browser vendor push service (FCM, Mozilla autopush, Apple Web Push or WNS). Registration and dispatch both reject other hosts, so the dispatcher can't be pointed at loopback or private-network addresses.
+- Payloads contain only coarse route/scope labels and an internal Pool path—never child names, exact addresses, or contact details.
+- Signing out revokes the current browser's subscription on the server, and registering a shared device under another account immediately revokes the prior account's registration on that token/endpoint.
+- A daily cron job (`pool-push-pruning`) removes delivery deduplication history and revoked device rows older than 30 days.
+
+### Staging dispatch function (`backend/push-dispatch`)
+
+The `backend/push-dispatch` Edge Function claims pending deliveries via the `service_role`-only `claim_push_deliveries` RPC, sends batches to Expo Push (`exp.host`) and encrypted Web Push (`aes128gcm` + VAPID), and records delivery outcomes via `record_push_outcome`. A claim is a 10-minute lease: confirmed sends are kept so they are never repeated, transiently failed ones (timeouts, HTTP 429/5xx) are released for the next run, and a dispatcher that dies mid-run loses its lease, with up to 5 attempts per alert. Devices are auto-revoked on `DeviceNotRegistered` / HTTP 404/410 or after 5 consecutive transient failures.
+
+Required Edge Function secrets:
+
+- `PUSH_DISPATCH_SECRET`: Bearer token required on `POST /push-dispatch`.
+- `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: provided by Supabase Edge runtime.
+- `EXPO_ACCESS_TOKEN` *(optional)*: Expo push access token when enabled.
+- `WEB_PUSH_VAPID_SUBJECT`, `WEB_PUSH_VAPID_PUBLIC_KEY`, `WEB_PUSH_VAPID_PRIVATE_KEY` *(optional for Web Push)*: matching `EXPO_PUBLIC_WEB_PUSH_VAPID_KEY` in web client configuration.
+
+iOS device registration requires a signed TestFlight or App Store build with APNs entitlements; ad-hoc simulator builds show the native availability note without blocking settings.
