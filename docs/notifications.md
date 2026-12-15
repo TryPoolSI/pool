@@ -52,7 +52,7 @@ Adults can opt in per device under **Notification settings → Push alerts on yo
 
 ### Staging dispatch function (`backend/push-dispatch`)
 
-The `backend/push-dispatch` Edge Function claims pending deliveries via the `service_role`-only `claim_push_deliveries` RPC, sends batches to Expo Push (`exp.host`) and encrypted Web Push (`aes128gcm` + VAPID), and records delivery outcomes via `record_push_outcome` (auto-revoking `DeviceNotRegistered` / HTTP 404/410 tokens or after 5 consecutive transient failures).
+The `backend/push-dispatch` Edge Function claims pending deliveries via the `service_role`-only `claim_push_deliveries` RPC, sends batches to Expo Push (`exp.host`) and encrypted Web Push (`aes128gcm` + VAPID), and records delivery outcomes via `record_push_outcome`. A claim is a 10-minute lease: confirmed sends are kept so they are never repeated, transiently failed ones (timeouts, HTTP 429/5xx) are released for the next run, and a dispatcher that dies mid-run loses its lease, with up to 5 attempts per alert. Devices are auto-revoked on `DeviceNotRegistered` / HTTP 404/410 or after 5 consecutive transient failures.
 
 Required Edge Function secrets:
 

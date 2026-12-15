@@ -1,4 +1,4 @@
-import type { PushOutcomeStatus } from "./expo.ts";
+import type { PushOutcome, PushOutcomeStatus } from "./expo.ts";
 import type { PushMessage } from "./payload.ts";
 
 export type WebPushVapidConfig = {
@@ -9,6 +9,7 @@ export type WebPushVapidConfig = {
 
 export type WebPushItem = {
   deviceId: string;
+  dedupeKey: string;
   endpoint: string;
   p256dh: string;
   auth: string;
@@ -234,17 +235,17 @@ export async function sendWebPushNotifications(
     fetcher = fetch,
     now = Date.now,
   }: { vapid?: WebPushVapidConfig; fetcher?: typeof fetch; now?: () => number },
-): Promise<{ deviceId: string; status: WebPushSendOutcome }[]> {
+): Promise<PushOutcome<WebPushSendOutcome>[]> {
   if (!items.length) return [];
   if (!vapid?.subject || !vapid.publicKey || !vapid.privateKey) {
-    return items.map((item) => ({ deviceId: item.deviceId, status: "skipped" }));
+    return items.map((item) => ({ deviceId: item.deviceId, dedupeKey: item.dedupeKey, status: "skipped" }));
   }
 
   return Promise.all(
-    items.map(async (item): Promise<{ deviceId: string; status: WebPushSendOutcome }> => {
+    items.map(async (item): Promise<PushOutcome<WebPushSendOutcome>> => {
       try {
         if (!isTrustedWebPushEndpoint(item.endpoint)) {
-          return { deviceId: item.deviceId, status: "invalid_token" };
+          return { deviceId: item.deviceId, dedupeKey: item.dedupeKey, status: "invalid_token" };
         }
         const authorization = await createVapidAuthorization(item.endpoint, vapid, now());
         const encrypted = await encryptWebPushPayload(
@@ -265,13 +266,13 @@ export async function sendWebPushNotifications(
           signal: AbortSignal.timeout(8_000),
           redirect: "error",
         });
-        if (response.ok) return { deviceId: item.deviceId, status: "delivered" };
+        if (response.ok) return { deviceId: item.deviceId, dedupeKey: item.dedupeKey, status: "delivered" };
         if (response.status === 404 || response.status === 410) {
-          return { deviceId: item.deviceId, status: "invalid_token" };
+          return { deviceId: item.deviceId, dedupeKey: item.dedupeKey, status: "invalid_token" };
         }
-        return { deviceId: item.deviceId, status: "transient_error" };
+        return { deviceId: item.deviceId, dedupeKey: item.dedupeKey, status: "transient_error" };
       } catch {
-        return { deviceId: item.deviceId, status: "transient_error" };
+        return { deviceId: item.deviceId, dedupeKey: item.dedupeKey, status: "transient_error" };
       }
     }),
   );

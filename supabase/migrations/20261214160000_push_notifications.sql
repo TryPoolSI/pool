@@ -68,12 +68,20 @@ create table pool_private.push_deliveries (
   dedupe_key text not null check (length(btrim(dedupe_key)) between 1 and 240),
   kind text not null check (kind in ('action', 'update')),
   topic text not null,
-  delivered_at timestamptz not null default clock_timestamp(),
-  primary key (device_id, dedupe_key)
+  -- A claim is a lease, not a delivery: pending rows become claimable again
+  -- once released after a transient failure or once the lease expires (for a
+  -- dispatcher that died mid-run). Only confirmed deliveries are permanent.
+  status text not null default 'pending' check (status in ('pending', 'delivered')),
+  attempts integer not null default 1 check (attempts >= 1),
+  claimed_at timestamptz,
+  delivered_at timestamptz,
+  created_at timestamptz not null default clock_timestamp(),
+  primary key (device_id, dedupe_key),
+  check ((status = 'delivered') = (delivered_at is not null))
 );
 
 create index push_deliveries_age
-  on pool_private.push_deliveries (delivered_at);
+  on pool_private.push_deliveries (created_at);
 
 create function pool_private.push_device_json(p_row pool_private.push_devices) returns jsonb
 language sql immutable set search_path = '' as $$
@@ -318,14 +326,30 @@ begin
       and not exists (
         select from pool_private.push_deliveries pd
         where pd.device_id = d.id and pd.dedupe_key = item.dedupe_key
+          and (
+            pd.status = 'delivered'
+            or pd.attempts >= 5
+            or pd.claimed_at > v_now - interval '10 minutes'
+          )
       )
     order by item.kind_rank, item.sort_primary, item.sort_secondary, item.dedupe_key, d.id
     limit p_limit
   ), inserted as (
-    insert into pool_private.push_deliveries (device_id, user_id, dedupe_key, kind, topic, delivered_at)
-    select c.device_id, c.user_id, c.dedupe_key, c.kind, c.topic, v_now
+    insert into pool_private.push_deliveries (
+      device_id, user_id, dedupe_key, kind, topic, status, attempts, claimed_at, created_at
+    )
+    select distinct on (c.device_id, c.dedupe_key)
+      c.device_id, c.user_id, c.dedupe_key, c.kind, c.topic, 'pending', 1, v_now, v_now
     from candidates c
-    on conflict (device_id, dedupe_key) do nothing
+    on conflict (device_id, dedupe_key) do update set
+      attempts = pool_private.push_deliveries.attempts + 1,
+      claimed_at = v_now
+    where pool_private.push_deliveries.status = 'pending'
+      and pool_private.push_deliveries.attempts < 5
+      and (
+        pool_private.push_deliveries.claimed_at is null
+        or pool_private.push_deliveries.claimed_at <= v_now - interval '10 minutes'
+      )
     returning device_id, dedupe_key
   )
   select coalesce(jsonb_agg(
@@ -358,6 +382,8 @@ declare
   v_item jsonb;
   v_device_id uuid;
   v_status text;
+  v_delivered_keys text[];
+  v_retry_keys text[];
   v_updated integer := 0;
   v_rows integer;
 begin
@@ -378,6 +404,21 @@ begin
     if v_device_id is null or v_status not in ('delivered', 'transient_error', 'invalid_token') then
       raise exception 'validation' using errcode = 'PT400';
     end if;
+    if coalesce(jsonb_typeof(v_item->'delivered_keys'), 'array') <> 'array'
+      or coalesce(jsonb_typeof(v_item->'retry_keys'), 'array') <> 'array' then
+      raise exception 'validation' using errcode = 'PT400';
+    end if;
+    v_delivered_keys := array(select jsonb_array_elements_text(coalesce(v_item->'delivered_keys', '[]'::jsonb)));
+    v_retry_keys := array(select jsonb_array_elements_text(coalesce(v_item->'retry_keys', '[]'::jsonb)));
+
+    -- Confirmed sends become permanent; transiently failed claims are released
+    -- so the next dispatch can retry them without resending delivered ones.
+    update pool_private.push_deliveries
+    set status = 'delivered', delivered_at = v_now
+    where device_id = v_device_id and status = 'pending' and dedupe_key = any(v_delivered_keys);
+    update pool_private.push_deliveries
+    set claimed_at = null
+    where device_id = v_device_id and status = 'pending' and dedupe_key = any(v_retry_keys);
 
     update pool_private.push_devices
     set
@@ -476,6 +517,6 @@ grant execute on function
 to service_role;
 
 select cron.schedule('pool-push-pruning', '44 4 * * *', $$
-  delete from pool_private.push_deliveries where delivered_at <= clock_timestamp() - interval '30 days';
+  delete from pool_private.push_deliveries where created_at <= clock_timestamp() - interval '30 days';
   delete from pool_private.push_devices where revoked_at is not null and revoked_at <= clock_timestamp() - interval '30 days';
 $$);

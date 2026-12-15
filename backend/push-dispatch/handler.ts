@@ -135,7 +135,12 @@ export function pushDispatchHandler({
       for (const item of claimed) {
         const message = formatPushMessage(item);
         if (item.transport === "expo" && item.expo_token) {
-          expoItems.push({ deviceId: item.device_id, token: item.expo_token, message });
+          expoItems.push({
+            deviceId: item.device_id,
+            dedupeKey: item.dedupe_key,
+            token: item.expo_token,
+            message,
+          });
         } else if (
           item.transport === "web_push" &&
           item.web_endpoint &&
@@ -144,6 +149,7 @@ export function pushDispatchHandler({
         ) {
           webItems.push({
             deviceId: item.device_id,
+            dedupeKey: item.dedupe_key,
             endpoint: item.web_endpoint,
             p256dh: item.web_p256dh,
             auth: item.web_auth,
@@ -161,7 +167,10 @@ export function pushDispatchHandler({
       let invalidTokens = 0;
       let transientErrors = 0;
       let skipped = 0;
-      const byDevice = new Map<string, PushOutcomeStatus>();
+      const byDevice = new Map<
+        string,
+        { status: PushOutcomeStatus; delivered: string[]; retry: string[] }
+      >();
 
       for (const outcome of [...expoOutcomes, ...webOutcomes]) {
         if (outcome.status === "skipped") {
@@ -172,17 +181,30 @@ export function pushDispatchHandler({
         else if (outcome.status === "invalid_token") invalidTokens += 1;
         else transientErrors += 1;
 
-        const existing = byDevice.get(outcome.deviceId);
-        if (!existing || outcomePriority[outcome.status] > outcomePriority[existing]) {
-          byDevice.set(outcome.deviceId, outcome.status);
+        const entry = byDevice.get(outcome.deviceId) ?? {
+          status: outcome.status,
+          delivered: [],
+          retry: [],
+        };
+        if (outcomePriority[outcome.status] > outcomePriority[entry.status]) {
+          entry.status = outcome.status;
         }
+        // Only confirmed sends are kept; transient failures are released so the
+        // next dispatch retries them. Invalid tokens revoke the device instead.
+        if (outcome.status === "delivered") entry.delivered.push(outcome.dedupeKey);
+        else if (outcome.status === "transient_error") entry.retry.push(outcome.dedupeKey);
+        byDevice.set(outcome.deviceId, entry);
       }
 
       if (byDevice.size > 0) {
-        const outcomesPayload = [...byDevice.entries()].map(([device_id, status]) => ({
-          device_id,
-          status,
-        }));
+        const outcomesPayload = [...byDevice.entries()].map(
+          ([device_id, { status, delivered: deliveredKeys, retry }]) => ({
+            device_id,
+            status,
+            delivered_keys: deliveredKeys,
+            retry_keys: retry,
+          }),
+        );
         const recordResponse = await fetcher(
           `${supabaseUrl}/rest/v1/rpc/record_push_outcome`,
           {

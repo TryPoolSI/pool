@@ -2,8 +2,15 @@ import type { PushMessage } from "./payload.ts";
 
 export type PushOutcomeStatus = "delivered" | "transient_error" | "invalid_token";
 
+export type PushOutcome<S extends string = PushOutcomeStatus> = {
+  deviceId: string;
+  dedupeKey: string;
+  status: S;
+};
+
 export type ExpoItem = {
   deviceId: string;
+  dedupeKey: string;
   token: string;
   message: PushMessage;
 };
@@ -22,8 +29,8 @@ export async function sendExpoNotifications(
     expoAccessToken,
     fetcher = fetch,
   }: { expoAccessToken?: string; fetcher?: typeof fetch },
-): Promise<{ deviceId: string; status: PushOutcomeStatus }[]> {
-  const outcomes: { deviceId: string; status: PushOutcomeStatus }[] = [];
+): Promise<PushOutcome[]> {
+  const outcomes: PushOutcome[] = [];
 
   for (let i = 0; i < items.length; i += MAX_BATCH) {
     const chunk = items.slice(i, i + MAX_BATCH);
@@ -53,7 +60,7 @@ export async function sendExpoNotifications(
       });
       if (!response.ok) {
         for (const item of chunk) {
-          outcomes.push({ deviceId: item.deviceId, status: "transient_error" });
+          outcomes.push({ deviceId: item.deviceId, dedupeKey: item.dedupeKey, status: "transient_error" });
         }
         continue;
       }
@@ -62,16 +69,16 @@ export async function sendExpoNotifications(
       chunk.forEach((item, index) => {
         const ticket = tickets[index];
         if (ticket?.status === "ok") {
-          outcomes.push({ deviceId: item.deviceId, status: "delivered" });
+          outcomes.push({ deviceId: item.deviceId, dedupeKey: item.dedupeKey, status: "delivered" });
         } else if (ticket?.details?.error === "DeviceNotRegistered") {
-          outcomes.push({ deviceId: item.deviceId, status: "invalid_token" });
+          outcomes.push({ deviceId: item.deviceId, dedupeKey: item.dedupeKey, status: "invalid_token" });
         } else {
-          outcomes.push({ deviceId: item.deviceId, status: "transient_error" });
+          outcomes.push({ deviceId: item.deviceId, dedupeKey: item.dedupeKey, status: "transient_error" });
         }
       });
     } catch {
       for (const item of chunk) {
-        outcomes.push({ deviceId: item.deviceId, status: "transient_error" });
+        outcomes.push({ deviceId: item.deviceId, dedupeKey: item.dedupeKey, status: "transient_error" });
       }
     }
   }

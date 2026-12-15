@@ -250,8 +250,18 @@ test("pushDispatchHandler batches Expo sends, handles DeviceNotRegistered, and s
   assert.equal(rpcCalls[1].path, "/rest/v1/rpc/record_push_outcome");
   assert.deepEqual(rpcCalls[1].body, {
     p_outcomes: [
-      { device_id: deviceExpoId, status: "delivered" },
-      { device_id: "9b32961a-5cd3-4c17-83eb-f44e017f4e7e", status: "invalid_token" },
+      {
+        device_id: deviceExpoId,
+        status: "delivered",
+        delivered_keys: ["action:ride/1:v1"],
+        retry_keys: [],
+      },
+      {
+        device_id: "9b32961a-5cd3-4c17-83eb-f44e017f4e7e",
+        status: "invalid_token",
+        delivered_keys: [],
+        retry_keys: [],
+      },
     ],
   });
 });
@@ -341,7 +351,9 @@ test("pushDispatchHandler sends encrypted Web Push with VAPID and reports 410 as
   assert.equal(webPushRequests[0].headers["Content-Encoding"], "aes128gcm");
   assert.ok(webPushRequests[0].bodySize > 86);
   assert.deepEqual(recordedOutcomes, {
-    p_outcomes: [{ device_id: deviceWebId, status: "invalid_token" }],
+    p_outcomes: [
+      { device_id: deviceWebId, status: "invalid_token", delivered_keys: [], retry_keys: [] },
+    ],
   });
 });
 
@@ -388,6 +400,7 @@ test("sendWebPushNotifications never fetches untrusted endpoints", async () => {
     [
       {
         deviceId: deviceWebId,
+        dedupeKey: "action:ride/1:v1",
         endpoint: "https://127.0.0.1/internal",
         p256dh: b64u(await webcrypto.subtle.exportKey("raw", subscriberPair.publicKey)),
         auth: b64u(webcrypto.getRandomValues(new Uint8Array(16))),
@@ -403,5 +416,75 @@ test("sendWebPushNotifications never fetches untrusted endpoints", async () => {
       fetcher: async () => assert.fail("untrusted endpoint must not be fetched"),
     },
   );
-  assert.deepEqual(outcomes, [{ deviceId: deviceWebId, status: "invalid_token" }]);
+  assert.deepEqual(outcomes, [
+    { deviceId: deviceWebId, dedupeKey: "action:ride/1:v1", status: "invalid_token" },
+  ]);
+});
+
+test("pushDispatchHandler releases transiently failed claims for retry and keeps confirmed sends", async () => {
+  const claimed = ["action:ride/1:v1", "update:cancel:v1", "update:cancel:v2"].map(
+    (dedupe_key) => ({
+      device_id: deviceExpoId,
+      platform: "ios",
+      transport: "expo",
+      expo_token: "ExponentPushToken[valid123456]",
+      web_endpoint: null,
+      web_p256dh: null,
+      web_auth: null,
+      dedupe_key,
+      kind: dedupe_key.startsWith("action") ? "action" : "update",
+      topic: "cancellations",
+      payload: {
+        key: "cancel",
+        ride_id: rideId,
+        can_open_ride: true,
+        kind: "ride_cancelled",
+        pickup_summary: "Library",
+        destination_summary: "Fields",
+        responsibilities: [{ kind: "confirm_pickup", quantity: 1, mode: "on" }],
+      },
+    }),
+  );
+  let recorded;
+  const handler = pushDispatchHandler({
+    supabaseUrl: "https://pool-db.example",
+    serviceRoleKey: "service-role-key",
+    dispatchSecret: "test-dispatch-secret",
+    fetcher: async (input, init) => {
+      const url = new URL(input);
+      if (url.pathname.endsWith("/claim_push_deliveries")) return Response.json(claimed);
+      if (url.pathname.endsWith("/record_push_outcome")) {
+        recorded = JSON.parse(init.body);
+        return Response.json(1);
+      }
+      if (url.hostname === "exp.host") {
+        return Response.json({
+          data: [
+            { status: "ok" },
+            { status: "error", details: { error: "MessageRateExceeded" } },
+          ],
+        });
+      }
+      assert.fail(`Unexpected URL: ${input}`);
+    },
+  });
+
+  const response = await handler(makeRequest());
+  assert.deepEqual(await response.json(), {
+    claimed: 3,
+    delivered: 1,
+    invalidTokens: 0,
+    transientErrors: 2,
+    skipped: 0,
+  });
+  assert.deepEqual(recorded, {
+    p_outcomes: [
+      {
+        device_id: deviceExpoId,
+        status: "transient_error",
+        delivered_keys: ["action:ride/1:v1"],
+        retry_keys: ["update:cancel:v1", "update:cancel:v2"],
+      },
+    ],
+  });
 });

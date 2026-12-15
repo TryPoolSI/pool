@@ -264,6 +264,51 @@ export async function pushPermissionTests(status, sql) {
     0,
   );
 
+  // Transient failures release the claim for retry; confirmed sends stay delivered.
+  const retryKey = dItems.find((item) => item.kind === "action").dedupe_key;
+  await rpc(serviceDb, "record_push_outcome", {
+    p_outcomes: [
+      { device_id: dDevice.id, status: "transient_error", retry_keys: [retryKey] },
+    ],
+  });
+  const claimedRetry = await rpc(serviceDb, "claim_push_deliveries", { p_limit: 200 });
+  assert.ok(
+    claimedRetry.some((item) => item.device_id === dDevice.id && item.dedupe_key === retryKey),
+    "A transiently failed claim must be claimable again",
+  );
+  await rpc(serviceDb, "record_push_outcome", {
+    p_outcomes: [
+      { device_id: dDevice.id, status: "delivered", delivered_keys: [retryKey] },
+    ],
+  });
+  // A dispatcher that never reports back loses its lease after 10 minutes.
+  const leasedKey = bItems[0].dedupe_key;
+  sql(
+    `update pool_private.push_deliveries set claimed_at = clock_timestamp() - interval '11 minutes'
+     where (device_id='${dDevice.id}' and dedupe_key='${retryKey}')
+        or (device_id='${bDevice.id}' and dedupe_key='${leasedKey}')`,
+  );
+  const claimedAfterLease = await rpc(serviceDb, "claim_push_deliveries", { p_limit: 200 });
+  assert.ok(
+    !claimedAfterLease.some((item) => item.device_id === dDevice.id && item.dedupe_key === retryKey),
+    "A confirmed delivery must never be sent again",
+  );
+  assert.ok(
+    claimedAfterLease.some((item) => item.device_id === bDevice.id && item.dedupe_key === leasedKey),
+    "An expired, unreported claim must be claimable again",
+  );
+  await rpc(serviceDb, "record_push_outcome", {
+    p_outcomes: [
+      { device_id: bDevice.id, status: "delivered", delivered_keys: [leasedKey] },
+    ],
+  });
+  await denied(
+    serviceDb,
+    "record_push_outcome",
+    { p_outcomes: [{ device_id: dDevice.id, status: "delivered", delivered_keys: "nope" }] },
+    "PT400",
+  );
+
   // Cancel a ride where b joined: b has cancellations = 'quiet', so b must NOT get a push.
   const joinedRide = await planned({ two: true, respond: true });
   await rpc(a.db, "cancel_ride", {
@@ -355,7 +400,7 @@ export async function pushPermissionTests(status, sql) {
     "select command from cron.job where jobname='pool-push-pruning'",
   );
   assert.ok(prune, "pool-push-pruning cron job must exist");
-  sql(`update pool_private.push_deliveries set delivered_at = clock_timestamp() - interval '31 days' where device_id='${dDevice.id}'`);
+  sql(`update pool_private.push_deliveries set created_at = clock_timestamp() - interval '31 days' where device_id='${dDevice.id}'`);
   sql(`update pool_private.push_devices set revoked_at = clock_timestamp() - interval '31 days' where id='${dDevice.id}'`);
   sql(prune);
   assert.equal(
