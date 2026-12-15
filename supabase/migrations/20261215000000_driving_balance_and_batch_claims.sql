@@ -126,6 +126,7 @@ as $$
 declare
   v_actor uuid := pool_private.require_actor();
   v_family_id uuid;
+  v_locked_families uuid[];
   v_vehicle public.vehicles;
   v_ride public.rides;
   v_item record;
@@ -177,6 +178,35 @@ begin
     raise exception 'stale_vehicle' using errcode = 'PT409';
   end if;
 
+  -- Acquire the union of participant family locks in deterministic order before
+  -- taking any circle or ride locks so concurrent batch and single-ride callers
+  -- cannot deadlock on family -> circle lock ordering.
+  select coalesce(array_agg(fid order by fid), '{}'::uuid[])
+  into v_locked_families
+  from (
+    select distinct fid
+    from unnest(p_ride_ids) as u(ride_id)
+    cross join lateral unnest(
+      pool_private.practice_ride_families(u.ride_id, v_family_id)
+    ) as fid
+  ) families_to_lock;
+
+  perform 1
+  from public.families f
+  where f.id = any(v_locked_families)
+  order by f.id
+  for update;
+
+  perform 1
+  from public.circles c
+  where c.id in (
+    select distinct r.circle_id
+    from public.rides r
+    where r.id = any(p_ride_ids)
+  )
+  order by c.id
+  for update;
+
   -- Lock rides in deterministic UUID order to prevent deadlocks between
   -- concurrent batch callers while preserving the caller's order in output.
   for v_item in
@@ -188,6 +218,19 @@ begin
   loop
     v_proposal_id := gen_random_uuid();
     begin
+      -- Never acquire a new family lock after circle locks are held; if a
+      -- ride's participants changed concurrently, skip it as changed.
+      if not (
+        pool_private.practice_ride_families(v_item.ride_id, v_family_id)
+        <@ v_locked_families
+      ) then
+        v_results := v_results || jsonb_build_object(
+          v_item.ride_id::text,
+          jsonb_build_object('status', 'skipped', 'reason', 'ride_changed', 'proposal_id', null)
+        );
+        continue;
+      end if;
+
       v_ride := pool_private.lock_driver_ride(v_item.ride_id, v_family_id);
       if not pool_private.participates(v_item.ride_id, v_family_id) then
         raise exception 'unavailable' using errcode = 'PT404';
