@@ -17,6 +17,36 @@ export type WebPushItem = {
 
 export type WebPushSendOutcome = PushOutcomeStatus | "skipped";
 
+// The dispatcher POSTs to subscriber-supplied endpoints, so only the browser
+// vendors' push services are reachable. This mirrors
+// pool_private.trusted_web_push_endpoint and blocks loopback/private targets.
+const TRUSTED_PUSH_HOSTS = new Set([
+  "fcm.googleapis.com",
+  "android.googleapis.com",
+  "updates.push.services.mozilla.com",
+  "web.push.apple.com",
+]);
+const TRUSTED_PUSH_HOST_SUFFIX = /^[a-z0-9-]+\.notify\.windows\.com$/;
+
+export function isTrustedWebPushEndpoint(endpoint: string): boolean {
+  if (endpoint.length > 2048 || /\s/.test(endpoint)) return false;
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.port || url.username || url.password) {
+    return false;
+  }
+  // Compare against the raw authority as well so normalisation can't widen it.
+  if (!endpoint.startsWith(`https://${url.hostname}/`)) return false;
+  return (
+    TRUSTED_PUSH_HOSTS.has(url.hostname) ||
+    TRUSTED_PUSH_HOST_SUFFIX.test(url.hostname)
+  );
+}
+
 function base64UrlEncode(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 1) {
@@ -213,7 +243,7 @@ export async function sendWebPushNotifications(
   return Promise.all(
     items.map(async (item): Promise<{ deviceId: string; status: WebPushSendOutcome }> => {
       try {
-        if (!item.endpoint.startsWith("https://")) {
+        if (!isTrustedWebPushEndpoint(item.endpoint)) {
           return { deviceId: item.deviceId, status: "invalid_token" };
         }
         const authorization = await createVapidAuthorization(item.endpoint, vapid, now());

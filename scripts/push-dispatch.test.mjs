@@ -3,6 +3,10 @@ import { webcrypto } from "node:crypto";
 import { test } from "node:test";
 import { pushDispatchHandler } from "../backend/push-dispatch/handler.ts";
 import { formatPushMessage } from "../backend/push-dispatch/payload.ts";
+import {
+  isTrustedWebPushEndpoint,
+  sendWebPushNotifications,
+} from "../backend/push-dispatch/web-push.ts";
 
 const rideId = "5b32961a-5cd3-4c17-83eb-f44e017f4e7a";
 const inviteId = "6b32961a-5cd3-4c17-83eb-f44e017f4e7b";
@@ -83,7 +87,7 @@ test("formatPushMessage keeps copy coarse and safe-normalizes deep links", () =>
     platform: "web",
     transport: "web_push",
     expo_token: null,
-    web_endpoint: "https://push.example/sub/1",
+    web_endpoint: "https://fcm.googleapis.com/fcm/send/1",
     web_p256dh: "key",
     web_auth: "auth",
     dedupe_key: "action:invitation:v1",
@@ -176,7 +180,7 @@ test("pushDispatchHandler batches Expo sends, handles DeviceNotRegistered, and s
       platform: "web",
       transport: "web_push",
       expo_token: null,
-      web_endpoint: "https://push.example/sub/web1",
+      web_endpoint: "https://fcm.googleapis.com/fcm/send/web1",
       web_p256dh: "p256dh",
       web_auth: "auth",
       dedupe_key: "action:ride/1:v2",
@@ -290,7 +294,7 @@ test("pushDispatchHandler sends encrypted Web Push with VAPID and reports 410 as
               platform: "web",
               transport: "web_push",
               expo_token: null,
-              web_endpoint: "https://push.example/sub/gone",
+              web_endpoint: "https://fcm.googleapis.com/fcm/send/gone",
               web_p256dh: subscriberPublic,
               web_auth: authSecret,
               dedupe_key: "action:ride/1:v1",
@@ -312,7 +316,7 @@ test("pushDispatchHandler sends encrypted Web Push with VAPID and reports 410 as
           return Response.json(1);
         }
       }
-      if (url.hostname === "push.example") {
+      if (url.hostname === "fcm.googleapis.com") {
         webPushRequests.push({
           headers: init.headers,
           bodySize: init.body.byteLength,
@@ -339,4 +343,65 @@ test("pushDispatchHandler sends encrypted Web Push with VAPID and reports 410 as
   assert.deepEqual(recordedOutcomes, {
     p_outcomes: [{ device_id: deviceWebId, status: "invalid_token" }],
   });
+});
+
+test("isTrustedWebPushEndpoint only allows browser vendor push services", () => {
+  for (const endpoint of [
+    "https://fcm.googleapis.com/fcm/send/abc",
+    "https://updates.push.services.mozilla.com/wpush/v2/abc",
+    "https://web.push.apple.com/QabcDEF",
+    "https://wns2-by3p.notify.windows.com/w/?token=abc",
+  ]) {
+    assert.equal(isTrustedWebPushEndpoint(endpoint), true, endpoint);
+  }
+  for (const endpoint of [
+    "https://127.0.0.1/internal",
+    "https://localhost/internal",
+    "https://[::1]/internal",
+    "https://169.254.169.254/latest/meta-data",
+    "https://push.example/sub/1",
+    "http://fcm.googleapis.com/fcm/send/abc",
+    "https://fcm.googleapis.com.evil.example/fcm/send/abc",
+    "https://fcm.googleapis.com@127.0.0.1/fcm/send/abc",
+    "https://user:pass@fcm.googleapis.com/fcm/send/abc",
+    "https://fcm.googleapis.com:8443/fcm/send/abc",
+    "https://FCM.googleapis.com/fcm/send/abc",
+    "https://fcm.googleapis.com",
+    "not a url",
+  ]) {
+    assert.equal(isTrustedWebPushEndpoint(endpoint), false, endpoint);
+  }
+});
+
+test("sendWebPushNotifications never fetches untrusted endpoints", async () => {
+  const vapidPair = await webcrypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const subscriberPair = await webcrypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" },
+    true,
+    ["deriveBits"],
+  );
+  const outcomes = await sendWebPushNotifications(
+    [
+      {
+        deviceId: deviceWebId,
+        endpoint: "https://127.0.0.1/internal",
+        p256dh: b64u(await webcrypto.subtle.exportKey("raw", subscriberPair.publicKey)),
+        auth: b64u(webcrypto.getRandomValues(new Uint8Array(16))),
+        message: { title: "t", body: "b", path: "/app/notifications", tag: "t" },
+      },
+    ],
+    {
+      vapid: {
+        subject: "mailto:support@pool.example",
+        publicKey: b64u(await webcrypto.subtle.exportKey("raw", vapidPair.publicKey)),
+        privateKey: b64u(await webcrypto.subtle.exportKey("pkcs8", vapidPair.privateKey)),
+      },
+      fetcher: async () => assert.fail("untrusted endpoint must not be fetched"),
+    },
+  );
+  assert.deepEqual(outcomes, [{ deviceId: deviceWebId, status: "invalid_token" }]);
 });

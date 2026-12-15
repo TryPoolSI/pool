@@ -67,7 +67,7 @@ export async function pushPermissionTests(status, sql) {
       p_platform: "ios",
       p_transport: "web_push",
       p_device_label: "Bad",
-      p_web_endpoint: "https://push.example/1",
+      p_web_endpoint: "https://fcm.googleapis.com/fcm/send/1",
       p_web_p256dh: "key",
       p_web_auth: "auth",
     },
@@ -75,10 +75,27 @@ export async function pushPermissionTests(status, sql) {
       p_platform: "web",
       p_transport: "web_push",
       p_device_label: "Insecure",
-      p_web_endpoint: "http://push.example/insecure",
+      p_web_endpoint: "http://fcm.googleapis.com/fcm/send/insecure",
       p_web_p256dh: "key",
       p_web_auth: "auth",
     },
+    // Server-side request forgery: only browser vendors' push services are accepted.
+    ...[
+      "https://127.0.0.1/internal",
+      "https://localhost/internal",
+      "https://10.0.0.5/internal",
+      "https://push.example/sub/1",
+      "https://fcm.googleapis.com.evil.example/fcm/send/1",
+      "https://fcm.googleapis.com@127.0.0.1/fcm/send/1",
+      "https://fcm.googleapis.com:8443/fcm/send/1",
+    ].map((endpoint) => ({
+      p_platform: "web",
+      p_transport: "web_push",
+      p_device_label: "Untrusted",
+      p_web_endpoint: endpoint,
+      p_web_p256dh: "key",
+      p_web_auth: "auth",
+    })),
     {
       p_platform: "ios",
       p_transport: "expo",
@@ -97,7 +114,7 @@ export async function pushPermissionTests(status, sql) {
 
   // 4. Register iOS Expo + Web Push devices; verify safe projection omits raw secrets.
   const expoTokenA = `ExponentPushToken[userA_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}]`;
-  const webEndpointA = `https://push.example/sub/${crypto.randomUUID()}`;
+  const webEndpointA = `https://fcm.googleapis.com/fcm/send/${crypto.randomUUID()}`;
   const regExpo = await rpc(a.db, "register_push_device", {
     p_platform: "ios",
     p_transport: "expo",
@@ -199,7 +216,7 @@ export async function pushPermissionTests(status, sql) {
     p_platform: "web",
     p_transport: "web_push",
     p_device_label: "Parent B Browser",
-    p_web_endpoint: `https://push.example/sub/${crypto.randomUUID()}`,
+    p_web_endpoint: `https://fcm.googleapis.com/fcm/send/${crypto.randomUUID()}`,
     p_web_p256dh: "p256dh_b",
     p_web_auth: "auth_b",
   });

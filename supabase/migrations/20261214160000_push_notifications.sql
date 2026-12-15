@@ -1,6 +1,18 @@
 -- Push device registration and topic-aware push dispatch ledger.
 -- All tables live in pool_private; clients only invoke checked wrappers.
 
+-- Web Push endpoints are fetched server-side by the dispatcher, so only the
+-- browser vendors' push services are accepted. Anything else (loopback,
+-- private networks, arbitrary hosts, explicit ports or userinfo) is rejected.
+create function pool_private.trusted_web_push_endpoint(p_endpoint text) returns boolean
+language sql immutable set search_path = '' as $$
+  select coalesce(
+    length(p_endpoint) <= 2048
+    and p_endpoint ~ '^https://(fcm\.googleapis\.com|android\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com)/[^[:space:]]*$',
+    false
+  )
+$$;
+
 create table pool_private.push_devices (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -31,8 +43,7 @@ create table pool_private.push_devices (
     or (
       transport = 'web_push'
       and expo_token is null
-      and web_endpoint ~ '^https://[^[:space:]]+$'
-      and length(web_endpoint) <= 2048
+      and pool_private.trusted_web_push_endpoint(web_endpoint)
       and length(btrim(web_p256dh)) between 1 and 256
       and length(btrim(web_auth)) between 1 and 256
     )
@@ -114,8 +125,7 @@ begin
     v_digest := extensions.digest(v_expo, 'sha256');
   else
     if v_expo is not null or v_endpoint is null
-      or v_endpoint !~ '^https://[^[:space:]]+$'
-      or length(v_endpoint) > 2048
+      or not pool_private.trusted_web_push_endpoint(v_endpoint)
       or v_p256dh is null or length(v_p256dh) not between 1 and 256
       or v_auth is null or length(v_auth) not between 1 and 256 then
       raise exception 'validation' using errcode = 'PT400';
@@ -243,6 +253,7 @@ begin
     select d.*
     from pool_private.push_devices d
     where d.revoked_at is null and d.failure_count < 5
+      and (d.transport <> 'web_push' or pool_private.trusted_web_push_endpoint(d.web_endpoint))
   ), active_users as materialized (
     select distinct d.user_id,
       pool_private.notification_defaults() || coalesce(pref.settings, '{}'::jsonb) as settings,
@@ -431,6 +442,7 @@ $$;
 revoke all on pool_private.push_devices, pool_private.push_deliveries from public, anon, authenticated;
 
 revoke all on function
+  pool_private.trusted_web_push_endpoint(text),
   pool_private.push_device_json(pool_private.push_devices),
   pool_private.action_duty_topic(text),
   pool_private.register_push_device(text, text, text, text, text, text, text),

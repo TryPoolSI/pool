@@ -45,6 +45,7 @@ Adults can opt in per device under **Notification settings → Push alerts on yo
 
 - **On** topics trigger push alerts for newly arriving updates (recorded at or after `enabled_since`) and active **Needs you** responsibilities.
 - **Quiet** and **Off** topics stay inside Pool and never send push alerts.
+- Web Push endpoints must belong to a browser vendor push service (FCM, Mozilla autopush, Apple Web Push or WNS). Registration and dispatch both reject other hosts, so the dispatcher can't be pointed at loopback or private-network addresses.
 - Payloads contain only coarse route/scope labels and an internal Pool path—never child names, exact addresses, or contact details.
 - Signing out revokes the current browser's subscription on the server, and registering a shared device under another account immediately revokes the prior account's registration on that token/endpoint.
 - A daily cron job (`pool-push-pruning`) removes delivery deduplication history and revoked device rows older than 30 days.
