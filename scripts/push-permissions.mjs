@@ -162,8 +162,37 @@ export async function pushPermissionTests(status, sql) {
   assert.equal((await rpc(a.db, "push_devices")).length, 1);
   assert.equal((await rpc(b.db, "push_devices")).length, 1);
 
-  // Re-revoke shared device for B so B starts clean, and revoke A's expo token temporarily to test limit & re-enable.
+  // Re-revoke shared device for B so B starts clean, and test concurrent shared-device registration.
   await rpc(b.db, "revoke_push_device", { p_device_id: regSharedB.id });
+
+  const raceEndpoint = `https://fcm.googleapis.com/fcm/send/race-${crypto.randomUUID()}`;
+  const [raceA, raceB] = await Promise.all([
+    rpc(a.db, "register_push_device", {
+      p_platform: "web",
+      p_transport: "web_push",
+      p_device_label: "Race A",
+      p_web_endpoint: raceEndpoint,
+      p_web_p256dh: "p256dh_race_a",
+      p_web_auth: "auth_race_a",
+    }),
+    rpc(b.db, "register_push_device", {
+      p_platform: "web",
+      p_transport: "web_push",
+      p_device_label: "Race B",
+      p_web_endpoint: raceEndpoint,
+      p_web_p256dh: "p256dh_race_b",
+      p_web_auth: "auth_race_b",
+    }),
+  ]);
+  assert.equal(
+    sql(
+      `select count(*) from pool_private.push_devices where token_digest = decode('${raceA.token_digest}', 'hex') and revoked_at is null`,
+    ),
+    "1",
+    "Concurrent shared-device registration must leave only one active owner",
+  );
+  await rpc(a.db, "revoke_push_device", { p_device_id: raceA.id });
+  await rpc(b.db, "revoke_push_device", { p_device_id: raceB.id });
 
   // 6. Active device limit (max 20) enforced for a single account.
   const extraIds = [];

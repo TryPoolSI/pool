@@ -54,7 +54,7 @@ create index push_devices_user_active
   on pool_private.push_devices (user_id, updated_at desc, id desc)
   where revoked_at is null;
 
-create index push_devices_token_active
+create unique index push_devices_token_active
   on pool_private.push_devices (token_digest)
   where revoked_at is null;
 
@@ -142,6 +142,10 @@ begin
     v_digest := extensions.digest(v_endpoint, 'sha256');
   end if;
 
+  -- Lock in a fixed order (token first, then account) so concurrent
+  -- shared-device handoffs serialize without deadlocking or racing the
+  -- single-active-owner unique index.
+  perform pg_advisory_xact_lock(hashtextextended('push_device_token:' || encode(v_digest, 'hex'), 0));
   perform pg_advisory_xact_lock(hashtextextended('push_devices:' || v_actor::text, 0));
 
   -- Shared-device isolation: registering a physical token/endpoint revokes any
