@@ -38,6 +38,30 @@ export type RideCheckinsSnapshot = {
   items: RideCheckinItem[];
 };
 
+export type RideCheckinDriverStatus = {
+  is_current_driver?: boolean | null;
+  is_completed_driver?: boolean | null;
+  is_driver?: boolean | null;
+  cancelled_at?: string | null;
+  current_assignment_release_reason?: string | null;
+  proposal_id?: string | null;
+  current_proposal_id?: string | null;
+};
+
+export function canDriverUseRideCheckins(
+  status: RideCheckinDriverStatus | null | undefined,
+): boolean {
+  if (!status) return false;
+  if (status.is_current_driver || status.is_completed_driver) return true;
+  return Boolean(
+    status.cancelled_at &&
+      status.current_assignment_release_reason === "cancelled" &&
+      status.is_driver &&
+      status.proposal_id &&
+      status.proposal_id === status.current_proposal_id,
+  );
+}
+
 const presetLabels: Record<RideCheckinPreset, string> = {
   running_5_late: "Running 5 min late",
   running_10_late: "Running 10 min late",

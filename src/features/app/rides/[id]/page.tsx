@@ -29,6 +29,7 @@ import {
   RideCheckinBanner,
   RideCheckinsPanel,
 } from "../../ride-checkins-card";
+import { canDriverUseRideCheckins } from "@/lib/ride-checkins";
 import { HomeDriverOffer, type OfferCar } from "../../home-driver-offer";
 import {
   DriverMore,
@@ -150,9 +151,7 @@ async function loadRideDetail({
     });
     // On the day, the trip's own steps lead.
     const underway = started && !completed;
-    const canUseCheckins = Boolean(
-      status.is_current_driver || status.is_completed_driver,
-    );
+    const canUseCheckins = canDriverUseRideCheckins(status);
     const { tripCard, card } = tripFirst(underway);
     const trip = tripCard(
       exact.data && (
@@ -967,9 +966,7 @@ const RideDetail = createScreen(
     ) : null;
 
     const canUseCheckins = Boolean(
-      (joined && ownRiders.length > 0) ||
-        status?.is_current_driver ||
-        status?.is_completed_driver,
+      (joined && ownRiders.length > 0) || canDriverUseRideCheckins(status),
     );
 
     return (

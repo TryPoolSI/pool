@@ -5,6 +5,7 @@ import { registerAuthTestLoader } from "./auth-test-loader.mjs";
 const loader = registerAuthTestLoader();
 const {
   RIDE_CHECKIN_MAX_NOTE_LENGTH,
+  canDriverUseRideCheckins,
   checkinAuthorRoleLabel,
   checkinLockMessage,
   checkinPresetLabel,
@@ -126,6 +127,62 @@ test("parseRideCheckinsSnapshot parses valid responses and rejects malformed pay
   );
   assert.throws(() =>
     parseRideCheckinsSnapshot({ ride_id: item.ride_id, items: "bad" }),
+  );
+});
+
+test("canDriverUseRideCheckins preserves access for cancelled confirmed drivers only", () => {
+  assert.equal(canDriverUseRideCheckins(null), false);
+  assert.equal(
+    canDriverUseRideCheckins({
+      is_current_driver: true,
+      is_completed_driver: false,
+    }),
+    true,
+  );
+  assert.equal(
+    canDriverUseRideCheckins({
+      is_current_driver: false,
+      is_completed_driver: true,
+    }),
+    true,
+  );
+  assert.equal(
+    canDriverUseRideCheckins({
+      is_current_driver: false,
+      is_completed_driver: false,
+      is_driver: true,
+      cancelled_at: "2026-12-14T16:00:00Z",
+      current_assignment_release_reason: "cancelled",
+      proposal_id: "11111111-1111-1111-1111-111111111111",
+      current_proposal_id: "11111111-1111-1111-1111-111111111111",
+    }),
+    true,
+  );
+  // Pending replacement driver on a cancelled ride was never confirmed.
+  assert.equal(
+    canDriverUseRideCheckins({
+      is_current_driver: false,
+      is_completed_driver: false,
+      is_driver: true,
+      cancelled_at: "2026-12-14T16:00:00Z",
+      current_assignment_release_reason: "cancelled",
+      proposal_id: "22222222-2222-2222-2222-222222222222",
+      current_proposal_id: "11111111-1111-1111-1111-111111111111",
+    }),
+    false,
+  );
+  // Driver who withdrew before cancellation does not regain access.
+  assert.equal(
+    canDriverUseRideCheckins({
+      is_current_driver: false,
+      is_completed_driver: false,
+      is_driver: true,
+      cancelled_at: "2026-12-14T16:00:00Z",
+      current_assignment_release_reason: "withdrawn",
+      proposal_id: "11111111-1111-1111-1111-111111111111",
+      current_proposal_id: "11111111-1111-1111-1111-111111111111",
+    }),
+    false,
   );
 });
 
