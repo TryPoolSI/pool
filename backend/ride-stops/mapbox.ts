@@ -67,7 +67,6 @@ export function mapboxStops(token: string, fetcher: typeof fetch) {
 
     async optimizeOrder(
       points: Point[],
-      options: { source: "first" | "any"; destination: "last" | "any" },
     ): Promise<{ orderedIndices: number[]; durationSeconds: number | null } | null> {
       if (points.length < 2 || points.length > 12) return null;
       const coordinates = points.map((point) => point.join(",")).join(";");
@@ -75,8 +74,8 @@ export function mapboxStops(token: string, fetcher: typeof fetch) {
         `/optimized-trips/v1/mapbox/driving/${coordinates}`,
         {
           roundtrip: "false",
-          source: options.source,
-          destination: options.destination,
+          source: "first",
+          destination: "last",
           overview: "false",
           steps: "false",
         },

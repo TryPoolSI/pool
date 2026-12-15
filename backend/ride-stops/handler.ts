@@ -50,41 +50,114 @@ function contextError(status: number) {
   return json({ error: "ride_stops_unavailable" }, 503);
 }
 
+type CandidateRoute = {
+  inputPoints: Point[];
+  mapOrderedIndices: (orderedIndices: number[]) => number[];
+};
+
+function buildOptimizationCandidates(
+  kind: StopKind,
+  stopPoints: Point[],
+  anchorPoint: Point | null,
+): CandidateRoute[] {
+  const indices = stopPoints.map((_, index) => index);
+
+  // Mapbox Optimization v1 with roundtrip=false only supports source=first&destination=last.
+  // To keep the non-anchor endpoint free, evaluate each candidate for that free endpoint.
+  if (anchorPoint) {
+    if (kind === "pickup") {
+      return indices.map((startIndex) => {
+        const candidateStops = [
+          startIndex,
+          ...indices.filter((index) => index !== startIndex),
+        ];
+        return {
+          inputPoints: [
+            ...candidateStops.map((index) => stopPoints[index]),
+            anchorPoint,
+          ],
+          mapOrderedIndices: (orderedIndices) =>
+            orderedIndices
+              .filter((index) => index < candidateStops.length)
+              .map((index) => candidateStops[index]),
+        };
+      });
+    }
+
+    return indices.map((endIndex) => {
+      const candidateStops = [
+        ...indices.filter((index) => index !== endIndex),
+        endIndex,
+      ];
+      return {
+        inputPoints: [
+          anchorPoint,
+          ...candidateStops.map((index) => stopPoints[index]),
+        ],
+        mapOrderedIndices: (orderedIndices) =>
+          orderedIndices
+            .filter((index) => index > 0)
+            .map((index) => candidateStops[index - 1]),
+      };
+    });
+  }
+
+  return indices.slice(1).map((endIndex) => {
+    const candidateStops = [
+      0,
+      ...indices.slice(1).filter((index) => index !== endIndex),
+      endIndex,
+    ];
+    return {
+      inputPoints: candidateStops.map((index) => stopPoints[index]),
+      mapOrderedIndices: (orderedIndices) =>
+        orderedIndices.map((index) => candidateStops[index]),
+    };
+  });
+}
+
+function isCurrentOrder(stopOrderIndices: number[]): boolean {
+  return stopOrderIndices.every((stopIndex, position) => stopIndex === position);
+}
+
 async function optimizeWithDirectionsFallback(
   provider: ReturnType<typeof mapboxStops>,
   kind: StopKind,
   stopPoints: Point[],
   anchorPoint: Point | null,
 ): Promise<{ stopOrderIndices: number[]; durationSeconds: number | null } | null> {
-  const inputPoints = anchorPoint
-    ? (kind === "pickup" ? [...stopPoints, anchorPoint] : [anchorPoint, ...stopPoints])
-    : stopPoints;
-  const source = anchorPoint
-    ? (kind === "pickup" ? "any" : "first")
-    : "first";
-  const destination = anchorPoint
-    ? (kind === "pickup" ? "last" : "any")
-    : "any";
+  const candidates = buildOptimizationCandidates(kind, stopPoints, anchorPoint);
 
   try {
-    const optimized = await provider.optimizeOrder(inputPoints, {
-      source,
-      destination,
-    });
-    if (optimized) {
-      const stopOrderIndices = anchorPoint
-        ? (kind === "pickup"
-          ? optimized.orderedIndices.filter((index) => index < stopPoints.length)
-          : optimized.orderedIndices
-            .filter((index) => index > 0)
-            .map((index) => index - 1))
-        : optimized.orderedIndices;
-      if (stopOrderIndices.length === stopPoints.length) {
+    const results = await Promise.all(
+      candidates.map(async (candidate) => {
+        const optimized = await provider.optimizeOrder(candidate.inputPoints);
+        if (!optimized || optimized.durationSeconds === null) return null;
+        const stopOrderIndices = candidate.mapOrderedIndices(
+          optimized.orderedIndices,
+        );
+        if (stopOrderIndices.length !== stopPoints.length) return null;
         return {
           stopOrderIndices,
           durationSeconds: optimized.durationSeconds,
         };
+      }),
+    );
+
+    if (results.length > 0 && results.every((result) => result !== null)) {
+      let best = results[0]!;
+      for (let i = 1; i < results.length; i++) {
+        const current = results[i]!;
+        if (
+          current.durationSeconds < best.durationSeconds ||
+          (current.durationSeconds === best.durationSeconds &&
+            isCurrentOrder(current.stopOrderIndices) &&
+            !isCurrentOrder(best.stopOrderIndices))
+        ) {
+          best = current;
+        }
       }
+      return best;
     }
   } catch {
     // Fall back to Directions comparison for 2-stop routes when Optimization is unavailable.

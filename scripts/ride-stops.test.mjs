@@ -102,24 +102,37 @@ function fixture(options = {}) {
         });
       }
       if (url.pathname.includes("/optimized-trips/v1/mapbox/driving/")) {
-        assert.equal(url.searchParams.get("roundtrip"), "false");
+        const roundtrip = url.searchParams.get("roundtrip");
+        const source = url.searchParams.get("source");
+        const destination = url.searchParams.get("destination");
         assert.equal(url.searchParams.get("overview"), "false");
         assert.equal(url.searchParams.get("steps"), "false");
+        // Mapbox Optimization v1 only supports source=first&destination=last when roundtrip=false.
+        if (roundtrip === "false" && (source !== "first" || destination !== "last")) {
+          return Response.json(
+            {
+              code: "InvalidInput",
+              message: "Unsupported source/destination combination for roundtrip=false",
+            },
+            { status: 422 },
+          );
+        }
         if (options.optimizationError) {
           return new Response(null, { status: 503 });
+        }
+        const coords = url.pathname.split("/").at(-1).split(";");
+        if (options.optimizationResponder) {
+          return Response.json(options.optimizationResponder(coords, url));
         }
         if (options.optimizationResponse) {
           return Response.json(options.optimizationResponse);
         }
-        // Default: swap stop1 (index 0) and stop2 (index 1), keeping anchor (index 2) last.
+        // Default 2-stop pickup: starting at Oak (-104.95,39.74) is faster than Elm (-104.99,39.75).
+        const startsAtOak = coords[0] === "-104.95,39.74";
         return Response.json({
           code: "Ok",
-          trips: [{ duration: 742.4 }],
-          waypoints: [
-            { waypoint_index: 1 },
-            { waypoint_index: 0 },
-            { waypoint_index: 2 },
-          ],
+          trips: [{ duration: startsAtOak ? 742.4 : 890.2 }],
+          waypoints: coords.map((_, index) => ({ waypoint_index: index })),
         });
       }
       if (url.pathname.includes("/directions/v5/mapbox/driving-traffic/")) {
@@ -184,30 +197,94 @@ test("ride stops handler suggests fastest pickup order ending at destination wit
     alreadyOptimal: false,
     durationSeconds: 742,
   });
-  const optCall = calls.find(({ url }) => url.pathname.includes("/optimized-trips/"));
-  assert.ok(optCall);
-  assert.equal(optCall.url.searchParams.get("source"), "any");
-  assert.equal(optCall.url.searchParams.get("destination"), "last");
+  const optCalls = calls.filter(({ url }) => url.pathname.includes("/optimized-trips/"));
+  assert.equal(optCalls.length, 2);
+  for (const optCall of optCalls) {
+    assert.equal(optCall.url.searchParams.get("roundtrip"), "false");
+    assert.equal(optCall.url.searchParams.get("source"), "first");
+    assert.equal(optCall.url.searchParams.get("destination"), "last");
+  }
   assert.doesNotMatch(
     JSON.stringify(data),
     /test-mapbox-routing-key|100 Elm|200 Oak|1437 Bannock|-104\.99/,
   );
 });
 
+test("ride stops handler suggests fastest 3-stop pickup order with supported Mapbox parameters", async () => {
+  const pickup3Context = {
+    kind: "pickup",
+    anchor: "1437 Bannock St, Denver, CO",
+    stops: [
+      { id: stop1, stopOrder: 1, address: "100 Elm St, Denver, CO" },
+      { id: stop2, stopOrder: 2, address: "200 Oak St, Denver, CO" },
+      { id: stop3, stopOrder: 3, address: "300 Pine St, Denver, CO" },
+    ],
+    retryAfterSeconds: 0,
+  };
+  const { handler, calls } = fixture({
+    context: pickup3Context,
+    optimizationResponder(coords) {
+      // Candidate starting at Pine (-104.91,39.73): [Pine, Elm, Oak, Anchor]
+      // Optimize middle stops to Pine -> Oak -> Elm -> Anchor (810s).
+      if (coords[0] === "-104.91,39.73") {
+        return {
+          code: "Ok",
+          trips: [{ duration: 810 }],
+          waypoints: [
+            { waypoint_index: 0 },
+            { waypoint_index: 2 },
+            { waypoint_index: 1 },
+            { waypoint_index: 3 },
+          ],
+        };
+      }
+      return {
+        code: "Ok",
+        trips: [{ duration: 1150 }],
+        waypoints: coords.map((_, index) => ({ waypoint_index: index })),
+      };
+    },
+  });
+  const data = await (await handler(request({ body: { rideId, kind: "pickup" } }))).json();
+  assert.deepEqual(data, {
+    status: "ready",
+    kind: "pickup",
+    suggestedStopIds: [stop3, stop2, stop1],
+    alreadyOptimal: false,
+    durationSeconds: 810,
+  });
+  const optCalls = calls.filter(({ url }) => url.pathname.includes("/optimized-trips/"));
+  assert.equal(optCalls.length, 3);
+  for (const optCall of optCalls) {
+    assert.equal(optCall.url.searchParams.get("roundtrip"), "false");
+    assert.equal(optCall.url.searchParams.get("source"), "first");
+    assert.equal(optCall.url.searchParams.get("destination"), "last");
+  }
+});
+
 test("ride stops handler suggests fastest drop-off order starting from pickup anchor", async () => {
   const { handler, calls } = fixture({
     context: dropoffContext,
-    optimizationResponse: {
-      code: "Ok",
-      trips: [{ duration: 960 }],
-      // Input order: [anchor (0), stop1 (1), stop2 (2), stop3 (3)]
-      // Optimized: anchor -> stop3 -> stop1 -> stop2
-      waypoints: [
-        { waypoint_index: 0 },
-        { waypoint_index: 2 },
-        { waypoint_index: 3 },
-        { waypoint_index: 1 },
-      ],
+    optimizationResponder(coords) {
+      // Candidate ending at Oak (-104.95,39.74): [Anchor, Elm, Pine, Oak]
+      // Optimize middle stops to Anchor -> Pine (stop3) -> Elm (stop1) -> Oak (stop2) (960s).
+      if (coords.at(-1) === "-104.95,39.74") {
+        return {
+          code: "Ok",
+          trips: [{ duration: 960 }],
+          waypoints: [
+            { waypoint_index: 0 },
+            { waypoint_index: 2 },
+            { waypoint_index: 1 },
+            { waypoint_index: 3 },
+          ],
+        };
+      }
+      return {
+        code: "Ok",
+        trips: [{ duration: 1200 }],
+        waypoints: coords.map((_, index) => ({ waypoint_index: index })),
+      };
     },
   });
   const response = await handler(request({ body: { rideId, kind: "dropoff" } }));
@@ -219,21 +296,24 @@ test("ride stops handler suggests fastest drop-off order starting from pickup an
     alreadyOptimal: false,
     durationSeconds: 960,
   });
-  const optCall = calls.find(({ url }) => url.pathname.includes("/optimized-trips/"));
-  assert.equal(optCall.url.searchParams.get("source"), "first");
-  assert.equal(optCall.url.searchParams.get("destination"), "any");
+  const optCalls = calls.filter(({ url }) => url.pathname.includes("/optimized-trips/"));
+  assert.equal(optCalls.length, 3);
+  for (const optCall of optCalls) {
+    assert.equal(optCall.url.searchParams.get("roundtrip"), "false");
+    assert.equal(optCall.url.searchParams.get("source"), "first");
+    assert.equal(optCall.url.searchParams.get("destination"), "last");
+  }
 });
 
 test("ride stops handler reports alreadyOptimal when suggested order matches current order", async () => {
   const { handler } = fixture({
-    optimizationResponse: {
-      code: "Ok",
-      trips: [{ duration: 540 }],
-      waypoints: [
-        { waypoint_index: 0 },
-        { waypoint_index: 1 },
-        { waypoint_index: 2 },
-      ],
+    optimizationResponder(coords) {
+      const startsAtElm = coords[0] === "-104.99,39.75";
+      return {
+        code: "Ok",
+        trips: [{ duration: startsAtElm ? 540 : 720 }],
+        waypoints: coords.map((_, index) => ({ waypoint_index: index })),
+      };
     },
   });
   const data = await (await handler(request())).json();
