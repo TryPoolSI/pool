@@ -338,21 +338,36 @@ begin
       'revision', r.revision,
       'cancelled_at', r.cancelled_at,
       'offer_status', coalesce(rf.status, 'withdrawn'),
-      'started', t.ride_id is not null,
-      'completed', t.completed_at is not null,
-      'driver_name', drv.display_name
+      'started', case when access.allowed then t.ride_id is not null else false end,
+      'completed', case when access.allowed then t.completed_at is not null else false end,
+      'driver_name', case when access.allowed then drv.display_name else null end
     )
     order by r.starts_at, r.id
   ), '[]'::jsonb)
   into v_rides
   from public.rides r
   left join public.ride_families rf on rf.ride_id = r.id and rf.family_id = v_family_id
-  left join public.ride_trips t on t.ride_id = r.id
+  cross join lateral (
+    select (
+      coalesce(rf.status in ('invited', 'joined'), false)
+      or pool_private.confirmed_driver(r.id)
+      or exists (
+        select 1 from public.driver_proposals p
+        where p.ride_id = r.id
+          and p.driver_id = v_actor
+          and p.status = 'pending'
+          and pool_private.driver_is_member(r.circle_id, p.driver_family_id, v_actor)
+      )
+    ) as allowed
+  ) access
+  left join public.ride_trips t on t.ride_id = r.id and access.allowed
   left join lateral (
     select prof.display_name
     from public.driver_assignments a
     join public.profiles prof on prof.id = a.driver_id
-    where a.ride_id = r.id and (a.released_at is null or a.id = t.assignment_id)
+    where access.allowed
+      and a.ride_id = r.id
+      and (a.released_at is null or a.id = t.assignment_id)
     order by (a.released_at is null) desc
     limit 1
   ) drv on true

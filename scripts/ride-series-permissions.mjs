@@ -245,6 +245,36 @@ export async function rideSeriesPermissionTests(status) {
   });
   assert.equal(batchDecline.updated_count, 1);
 
+  // Confirm driver on declined ride 2: creator A sees driver details, while B (who declined ride 2) gets them redacted.
+  const offer2 = (await rpc(a.db, "ride_offer", { p_id: created.ride_ids[2] }))[0];
+  const prop2 = await rpc(a.db, "propose_driver", {
+    p_id: crypto.randomUUID(),
+    p_ride_id: created.ride_ids[2],
+    p_family_id: a.family,
+    p_revision: offer2.revision,
+    p_driver_id: d.id,
+    p_driver_family_id: d.family,
+    p_vehicle_id: car,
+    p_vehicle_version: 1,
+  });
+  await rpc(d.db, "accept_driver_proposal", {
+    p_id: prop2,
+    p_revision: offer2.revision + 1,
+    p_available_seats: 3,
+    p_restraints: true,
+  });
+  const aDetailBeforeCancel = await rpc(a.db, "ride_series_detail", {
+    p_series_id: seriesId,
+  });
+  const bDetailBeforeCancel = await rpc(b.db, "ride_series_detail", {
+    p_series_id: seriesId,
+  });
+  assert.ok(aDetailBeforeCancel.rides[2].driver_name);
+  assert.equal(bDetailBeforeCancel.rides[2].offer_status, "declined");
+  assert.equal(bDetailBeforeCancel.rides[2].driver_name, null);
+  assert.equal(bDetailBeforeCancel.rides[2].started, false);
+  assert.equal(bDetailBeforeCancel.rides[2].completed, false);
+
   // 6. Start ride 0 so it becomes frozen; confirm non-creator B cannot cancel series; creator A cancels remaining unstarted rides.
   const offer0 = (await rpc(a.db, "ride_offer", { p_id: created.ride_ids[0] }))[0];
   const prop0 = await rpc(a.db, "propose_driver", {
