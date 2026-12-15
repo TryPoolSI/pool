@@ -3,6 +3,8 @@ import type { RideOffer } from "./rides";
 
 export type BalanceWindowDays = 30 | 90;
 
+export const MAX_BATCH_CLAIM_RIDES = 100;
+
 export type CircleDrivingBalanceRow = {
   family_id: string;
   family_name: string;

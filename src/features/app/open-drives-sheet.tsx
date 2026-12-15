@@ -7,6 +7,7 @@ import { useToast } from "@/ui/toast";
 import { colors, compactHeight, radius, spacing, styles } from "@/ui/styles";
 import { rideWhen, type RideOffer } from "@/lib/rides";
 import {
+  MAX_BATCH_CLAIM_RIDES,
   batchSeatNeeds,
   carFitsRide,
   skipReasonLabel,
@@ -95,7 +96,10 @@ export function OpenDrivesForm({
   const car = cars.find((option) => option.id === selectedCarId) ?? cars[0];
 
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    candidates.filter((ride) => car && carFitsRide(car, ride)).map((r) => r.ride_id),
+    candidates
+      .filter((ride) => car && carFitsRide(car, ride))
+      .slice(0, MAX_BATCH_CLAIM_RIDES)
+      .map((r) => r.ride_id),
   );
   const [confirmedRestraintsKey, setConfirmedRestraintsKey] = useState<
     string | null
@@ -107,9 +111,9 @@ export function OpenDrivesForm({
   if (!car) return null;
 
   const fittingRides = candidates.filter((ride) => carFitsRide(car, ride));
-  const activeSelectedIds = selectedIds.filter((id) =>
-    fittingRides.some((ride) => ride.ride_id === id),
-  );
+  const activeSelectedIds = selectedIds
+    .filter((id) => fittingRides.some((ride) => ride.ride_id === id))
+    .slice(0, MAX_BATCH_CLAIM_RIDES);
   const selectedRides = fittingRides.filter((ride) =>
     activeSelectedIds.includes(ride.ride_id),
   );
@@ -120,17 +124,24 @@ export function OpenDrivesForm({
     : null;
   const restraintsConfirmed =
     restraintsKey !== null && confirmedRestraintsKey === restraintsKey;
+  const maxSelectable = Math.min(fittingRides.length, MAX_BATCH_CLAIM_RIDES);
+  const exceedsBatchLimit = fittingRides.length > MAX_BATCH_CLAIM_RIDES;
+  const atBatchLimit = activeSelectedIds.length >= MAX_BATCH_CLAIM_RIDES;
   const allFittingSelected =
-    fittingRides.length > 0 && activeSelectedIds.length === fittingRides.length;
+    maxSelectable > 0 && activeSelectedIds.length === maxSelectable;
 
   function toggleRide(rideId: string) {
     setError(null);
     setResults(null);
-    setSelectedIds((current) =>
-      current.includes(rideId)
-        ? current.filter((id) => id !== rideId)
-        : [...current, rideId],
-    );
+    setSelectedIds((current) => {
+      if (current.includes(rideId)) {
+        return current.filter((id) => id !== rideId);
+      }
+      if (activeSelectedIds.length >= MAX_BATCH_CLAIM_RIDES) {
+        return current;
+      }
+      return [...current, rideId];
+    });
   }
 
   function handleCarChange(nextCarId: string) {
@@ -227,6 +238,12 @@ export function OpenDrivesForm({
         </UI.Paragraph>
       )}
 
+      {exceedsBatchLimit && (
+        <UI.Small style={{ color: colors.muted }}>
+          {`You can confirm up to ${MAX_BATCH_CLAIM_RIDES} rides at a time. ${activeSelectedIds.length} of ${fittingRides.length} open rides selected.`}
+        </UI.Small>
+      )}
+
       {fittingRides.length > 1 && (
         <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
           <Pressable
@@ -235,7 +252,11 @@ export function OpenDrivesForm({
               setError(null);
               setResults(null);
               setSelectedIds(
-                allFittingSelected ? [] : fittingRides.map((r) => r.ride_id),
+                allFittingSelected
+                  ? []
+                  : fittingRides
+                      .slice(0, MAX_BATCH_CLAIM_RIDES)
+                      .map((r) => r.ride_id),
               );
             }}
             style={[
@@ -249,7 +270,11 @@ export function OpenDrivesForm({
             ]}
           >
             <UI.Inline style={[styles.buttonText, styles.quietText]}>
-              {allFittingSelected ? "Clear selection" : "Select all"}
+              {allFittingSelected
+                ? "Clear selection"
+                : exceedsBatchLimit
+                  ? `Select first ${MAX_BATCH_CLAIM_RIDES}`
+                  : "Select all"}
             </UI.Inline>
           </Pressable>
         </View>
@@ -263,6 +288,8 @@ export function OpenDrivesForm({
         {candidates.map((ride) => {
           const fits = carFitsRide(car, ride);
           const checked = fits && activeSelectedIds.includes(ride.ride_id);
+          const limitBlocked = fits && !checked && atBatchLimit;
+          const rowDisabled = !fits || limitBlocked;
           const rideNeeds = batchSeatNeeds([ride]).labels;
           const when = rideWhen(ride.starts_at, ride.ends_at, ride.timezone);
           const route = `${ride.pickup_summary} to ${ride.destination_summary}`;
@@ -271,27 +298,27 @@ export function OpenDrivesForm({
               <Pressable
                 accessibilityRole="checkbox"
                 aria-checked={checked}
-                aria-disabled={!fits}
-                accessibilityState={{ checked, disabled: !fits }}
-                disabled={!fits}
-              accessibilityLabel={`${when}, ${route}, ${ride.rider_count} ${ride.rider_count === 1 ? "rider" : "riders"}${rideNeeds.length ? `, needs ${rideNeeds.join(" and ")}` : ""}${!fits ? `, needs ${ride.rider_count} seats` : ""}`}
-              onPress={() => toggleRide(ride.ride_id)}
-              style={({ pressed }) => [
-                {
-                  flexDirection: "row",
-                  alignItems: "flex-start",
-                  gap: spacing.md,
-                  padding: spacing.md,
-                  minHeight: 48,
-                  borderRadius: radius.md,
-                  borderWidth: 1,
-                  borderColor: checked ? colors.sky : colors.line,
-                  backgroundColor: checked ? colors.skyWash : colors.surface,
-                },
-                !fits ? styles.disabled : undefined,
-                pressed ? styles.pressed : undefined,
-              ]}
-            >
+                aria-disabled={rowDisabled}
+                accessibilityState={{ checked, disabled: rowDisabled }}
+                disabled={rowDisabled}
+                accessibilityLabel={`${when}, ${route}, ${ride.rider_count} ${ride.rider_count === 1 ? "rider" : "riders"}${rideNeeds.length ? `, needs ${rideNeeds.join(" and ")}` : ""}${!fits ? `, needs ${ride.rider_count} seats` : limitBlocked ? `, limit of ${MAX_BATCH_CLAIM_RIDES} rides reached` : ""}`}
+                onPress={() => toggleRide(ride.ride_id)}
+                style={({ pressed }) => [
+                  {
+                    flexDirection: "row",
+                    alignItems: "flex-start",
+                    gap: spacing.md,
+                    padding: spacing.md,
+                    minHeight: 48,
+                    borderRadius: radius.md,
+                    borderWidth: 1,
+                    borderColor: checked ? colors.sky : colors.line,
+                    backgroundColor: checked ? colors.skyWash : colors.surface,
+                  },
+                  rowDisabled ? styles.disabled : undefined,
+                  pressed ? styles.pressed : undefined,
+                ]}
+              >
               <View
                 aria-hidden
                 style={{

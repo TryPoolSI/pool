@@ -1,6 +1,7 @@
 import { verifiedUser } from "@/lib/auth/identity";
 import { driverError } from "@/lib/drivers";
 import {
+  MAX_BATCH_CLAIM_RIDES,
   buildOpenDriveCandidates,
   validBalanceWindow,
   type BalanceWindowDays,
@@ -132,7 +133,7 @@ export async function claimOpenDrivesAction({
       !Array.isArray(rideIds) ||
       !Array.isArray(rideRevisions) ||
       rideIds.length === 0 ||
-      rideIds.length > 100 ||
+      rideIds.length > MAX_BATCH_CLAIM_RIDES ||
       rideRevisions.length !== rideIds.length ||
       new Set(rideIds).size !== rideIds.length ||
       !rideIds.every((id) => uuidPattern.test(id)) ||

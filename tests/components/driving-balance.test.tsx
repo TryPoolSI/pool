@@ -263,3 +263,46 @@ test("OpenDrivesForm resets restraint confirmation when requirements or car chan
   ).toBe(false);
   expect(screen.getByRole("button", { name: "Confirm 2 drives" })).toBeDisabled();
 });
+
+test("OpenDrivesForm caps initial and select-all batches at 100 rides", async () => {
+  const carId = "33333333-3333-4333-8333-333333333333";
+  const candidates = Array.from({ length: 105 }, (_, index) => {
+    const day = String((index % 28) + 1).padStart(2, "0");
+    const month = String(Math.floor(index / 28) + 1).padStart(2, "0");
+    const suffix = String(index + 1).padStart(12, "0");
+    return {
+      ride_id: `11111111-1111-4111-8111-${suffix}`,
+      ride_revision: 1,
+      circle_id: "c1",
+      pickup_summary: `Stop ${index + 1}`,
+      destination_summary: "Field",
+      direction: "outbound",
+      starts_at: `2028-${month}-${day}T15:00:00Z`,
+      ends_at: `2028-${month}-${day}T16:00:00Z`,
+      timezone: "UTC",
+      rider_count: 1,
+      booster_count: 0,
+      child_seat_count: 0,
+    };
+  });
+
+  await render(
+    <OpenDrivesForm
+      candidates={candidates}
+      cars={[{ id: carId, label: "Family Van", passenger_seats: 5, version: 1 }]}
+    />,
+  );
+
+  expect(
+    screen.getByText(
+      "You can confirm up to 100 rides at a time. 100 of 105 open rides selected.",
+    ),
+  ).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Confirm 100 drives" })).toBeTruthy();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Clear selection" }));
+  expect(screen.getByRole("button", { name: "Choose rides to drive" })).toBeDisabled();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Select first 100" }));
+  expect(screen.getByRole("button", { name: "Confirm 100 drives" })).not.toBeDisabled();
+});
