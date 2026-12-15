@@ -491,3 +491,120 @@ test("setOwnRideRiders saves multi-stop updates for joined families and skips st
   assert.equal(withdrawn.message, "Riders updated");
   assert.equal(rpc.mock.calls.filter((call) => call.arguments[0] === "save_ride_stop").length, 0);
 });
+test("setOwnRideRiders completes rider follow-up and reports partial success when stop writes fail", async () => {
+  const met = () =>
+    rpc.mock.calls
+      .filter((call) => call.arguments[0] === "designate_recipient")
+      .map((call) => call.arguments[1]);
+
+  rpc.mock.mockImplementation(async (name, args) => {
+    if (name === "ride_offer") {
+      return { data: [{ family_id: family, revision: 2 }], error: null };
+    }
+    if (name === "save_ride_stop" && args.p_kind === "pickup") {
+      return { data: null, error: { code: "PT422", message: "stop_limit_reached" } };
+    }
+    return { data: "saved-id", error: null };
+  });
+  const pickupFailed = await rideAction(
+    {},
+    form({
+      command: "setOwnRideRiders",
+      ride_id: ride,
+      family_id: family,
+      revision: "1",
+      child_ids: [child],
+      stops_present: "yes",
+      initial_multi_stop_pickup: "yes",
+      multi_stop_pickup: "yes",
+      pickup_stop_address: "305 Oak St, Denver, CO",
+    }),
+  );
+  assert.match(pickupFailed.error, /Riders were updated, but your pickup stop couldn’t be saved\./);
+  assert.equal(pickupFailed.message, undefined);
+  assert.deepEqual(met(), [
+    {
+      p_ride_id: ride,
+      p_child_id: child,
+      p_recipient_id: "actor",
+      p_revision: 2,
+      p_version: 0,
+    },
+  ]);
+
+  rpc.mock.resetCalls();
+  rpc.mock.mockImplementation(async (name, args) => {
+    if (name === "ride_offer") {
+      return { data: [{ family_id: family, revision: 3 }], error: null };
+    }
+    if (name === "save_ride_stop" && args.p_kind === "dropoff") {
+      return { data: null, error: { code: "PT422", message: "stop_limit_reached" } };
+    }
+    return { data: "saved-id", error: null };
+  });
+  const dropoffFailed = await rideAction(
+    {},
+    form({
+      command: "setOwnRideRiders",
+      ride_id: ride,
+      family_id: family,
+      revision: "2",
+      child_ids: [child],
+      stops_present: "yes",
+      initial_multi_stop_pickup: "yes",
+      initial_multi_stop_dropoff: "yes",
+      multi_stop_pickup: "yes",
+      pickup_stop_address: "305 Oak St, Denver, CO",
+      multi_stop_dropoff: "yes",
+      dropoff_stop_address: "410 Pine St, Denver, CO",
+    }),
+  );
+  assert.match(
+    dropoffFailed.error,
+    /Riders and pickup stop were updated, but your drop-off stop couldn’t be saved\./,
+  );
+  assert.deepEqual(met(), [
+    {
+      p_ride_id: ride,
+      p_child_id: child,
+      p_recipient_id: "actor",
+      p_revision: 3,
+      p_version: 0,
+    },
+  ]);
+
+  rpc.mock.resetCalls();
+  rpc.mock.mockImplementation(async (name) => {
+    if (name === "ride_offer") {
+      return { data: [{ family_id: family, revision: 4 }], error: null };
+    }
+    if (name === "save_ride_stop") {
+      throw new Error("network dropped");
+    }
+    return { data: "saved-id", error: null };
+  });
+  const threw = await rideAction(
+    {},
+    form({
+      command: "setOwnRideRiders",
+      ride_id: ride,
+      family_id: family,
+      revision: "3",
+      child_ids: [child],
+      stops_present: "yes",
+      initial_multi_stop_pickup: "yes",
+      multi_stop_pickup: "yes",
+      pickup_stop_address: "305 Oak St, Denver, CO",
+    }),
+  );
+  assert.match(threw.error, /Riders were updated, but your stops couldn’t be saved\./);
+  assert.deepEqual(met(), [
+    {
+      p_ride_id: ride,
+      p_child_id: child,
+      p_recipient_id: "actor",
+      p_revision: 4,
+      p_version: 0,
+    },
+  ]);
+});

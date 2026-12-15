@@ -148,6 +148,7 @@ async function executeRide(
     let message = "Saved";
     // The ride and riders this guardian just put on it, to meet at drop-off.
     let meet: { ride: string; riders: string[] } | undefined;
+    let partialError: string | undefined;
     switch (command) {
       case "saveOwnChild":
         return await saveOwnChild(client, user.id, family.toLowerCase(), data);
@@ -334,48 +335,56 @@ async function executeRide(
           const defaultLabel = data.get("default_stop_label")?.trim() || "Family stop";
           const enablePickup = multiStopPickup && !initialPickup;
           const enableDropoff = multiStopDropoff && !initialDropoff;
-          if (
-            (enablePickup && !pickupStopAddress) ||
-            (enableDropoff && !dropoffStopAddress)
-          ) {
-            const toggleResult = await client.rpc("set_ride_multi_stop", {
-              p_ride_id: rideId,
-              p_family_id: family,
-              p_multi_stop_pickup: multiStopPickup || initialPickup,
-              p_multi_stop_dropoff: multiStopDropoff || initialDropoff,
-            });
-            if (toggleResult.error) {
-              revalidatePath("/app", "layout");
-              return { error: stopError(toggleResult.error.code, toggleResult.error.message) };
+          let savedPickupStop = false;
+          try {
+            if (
+              (enablePickup && !pickupStopAddress) ||
+              (enableDropoff && !dropoffStopAddress)
+            ) {
+              const toggleResult = await client.rpc("set_ride_multi_stop", {
+                p_ride_id: rideId,
+                p_family_id: family,
+                p_multi_stop_pickup: multiStopPickup || initialPickup,
+                p_multi_stop_dropoff: multiStopDropoff || initialDropoff,
+              });
+              if (toggleResult.error) {
+                partialError = `Riders were updated, but multi-stop settings couldn’t be saved. ${stopError(toggleResult.error.code, toggleResult.error.message)}`;
+              }
             }
-          }
-          if (multiStopPickup && pickupStopAddress) {
-            const stopResult = await client.rpc("save_ride_stop", {
-              p_ride_id: rideId,
-              p_family_id: family,
-              p_kind: "pickup",
-              p_label: (pickupStopLabel || defaultLabel).slice(0, STOP_LIMITS.label),
-              p_address: pickupStopAddress,
-              p_enable_multi_stop: true,
-            });
-            if (stopResult.error) {
-              revalidatePath("/app", "layout");
-              return { error: stopError(stopResult.error.code, stopResult.error.message) };
+            if (!partialError && multiStopPickup && pickupStopAddress) {
+              const stopResult = await client.rpc("save_ride_stop", {
+                p_ride_id: rideId,
+                p_family_id: family,
+                p_kind: "pickup",
+                p_label: (pickupStopLabel || defaultLabel).slice(0, STOP_LIMITS.label),
+                p_address: pickupStopAddress,
+                p_enable_multi_stop: true,
+              });
+              if (stopResult.error) {
+                partialError = `Riders were updated, but your pickup stop couldn’t be saved. ${stopError(stopResult.error.code, stopResult.error.message)}`;
+              } else {
+                savedPickupStop = true;
+              }
             }
-          }
-          if (multiStopDropoff && dropoffStopAddress) {
-            const stopResult = await client.rpc("save_ride_stop", {
-              p_ride_id: rideId,
-              p_family_id: family,
-              p_kind: "dropoff",
-              p_label: (dropoffStopLabel || defaultLabel).slice(0, STOP_LIMITS.label),
-              p_address: dropoffStopAddress,
-              p_enable_multi_stop: true,
-            });
-            if (stopResult.error) {
-              revalidatePath("/app", "layout");
-              return { error: stopError(stopResult.error.code, stopResult.error.message) };
+            if (!partialError && multiStopDropoff && dropoffStopAddress) {
+              const stopResult = await client.rpc("save_ride_stop", {
+                p_ride_id: rideId,
+                p_family_id: family,
+                p_kind: "dropoff",
+                p_label: (dropoffStopLabel || defaultLabel).slice(0, STOP_LIMITS.label),
+                p_address: dropoffStopAddress,
+                p_enable_multi_stop: true,
+              });
+              if (stopResult.error) {
+                partialError = savedPickupStop
+                  ? `Riders and pickup stop were updated, but your drop-off stop couldn’t be saved. ${stopError(stopResult.error.code, stopResult.error.message)}`
+                  : `Riders were updated, but your drop-off stop couldn’t be saved. ${stopError(stopResult.error.code, stopResult.error.message)}`;
+              }
             }
+          } catch {
+            partialError = savedPickupStop
+              ? `Riders and pickup stop were updated, but your drop-off stop couldn’t be saved. ${stopError("unknown")}`
+              : `Riders were updated, but your stops couldn’t be saved. ${stopError("unknown")}`;
           }
         }
         message = hasStopFields && childIds.length > 0 && (pickupStopAddress || dropoffStopAddress)
@@ -410,6 +419,7 @@ async function executeRide(
     }
     if (meet) await meetOwnRiders(client, user.id, meet.ride, family, meet.riders);
     revalidatePath("/app", "layout");
+    if (partialError) return { error: partialError };
     return { message, path };
   } catch (error) {
     if (sentCreation) return { error: uncertainCreation };
