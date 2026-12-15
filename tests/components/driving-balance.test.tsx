@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { DrivingBalanceCard } from "@/features/app/driving-balance-card";
 import { OpenDrivesForm } from "@/features/app/open-drives-sheet";
 import {
@@ -182,4 +183,83 @@ test("OpenDrivesForm requires restraint confirmation and reports skipped rides i
   );
   expect(screen.getByText(/Someone else is already driving/)).toBeTruthy();
   expect(mockToastShow).toHaveBeenCalledWith("You’re driving 1 ride");
+});
+
+test("OpenDrivesForm resets restraint confirmation when requirements or car change", async () => {
+  const ride1 = "11111111-1111-4111-8111-111111111111";
+  const ride2 = "22222222-2222-4222-8222-222222222222";
+  const car1 = "33333333-3333-4333-8333-333333333333";
+  const car2 = "44444444-4444-4444-8444-444444444444";
+
+  const safeAreaMetrics = {
+    frame: { x: 0, y: 0, width: 390, height: 844 },
+    insets: { top: 0, left: 0, right: 0, bottom: 0 },
+  };
+
+  await render(
+    <SafeAreaProvider initialMetrics={safeAreaMetrics}>
+      <OpenDrivesForm
+        candidates={[
+          {
+            ride_id: ride1,
+            ride_revision: 1,
+            circle_id: "c1",
+            pickup_summary: "Oak St",
+            destination_summary: "Soccer Field",
+            direction: "outbound",
+            starts_at: "2028-09-01T15:00:00Z",
+            ends_at: "2028-09-01T16:00:00Z",
+            timezone: "UTC",
+            rider_count: 2,
+            booster_count: 1,
+            child_seat_count: 0,
+          },
+          {
+            ride_id: ride2,
+            ride_revision: 1,
+            circle_id: "c1",
+            pickup_summary: "Pine St",
+            destination_summary: "Swim Club",
+            direction: "outbound",
+            starts_at: "2028-09-02T15:00:00Z",
+            ends_at: "2028-09-02T16:00:00Z",
+            timezone: "UTC",
+            rider_count: 2,
+            booster_count: 0,
+            child_seat_count: 2,
+          },
+        ]}
+        cars={[
+          { id: car1, label: "Family Van", passenger_seats: 5, version: 1 },
+          { id: car2, label: "Backup SUV", passenger_seats: 5, version: 1 },
+        ]}
+      />
+    </SafeAreaProvider>,
+  );
+
+  // Deselect ride2 so only 1 booster is required, then confirm.
+  const ride2Checkbox = screen.getByRole("checkbox", { name: /Pine St to Swim Club/ });
+  await fireEvent.press(ride2Checkbox);
+  const boosterCheckbox = screen.getByRole("checkbox", { name: "I have 1 booster" });
+  await fireEvent.press(boosterCheckbox);
+  expect(screen.getByRole("button", { name: "Confirm 1 drive" })).not.toBeDisabled();
+
+  // Re-select ride2 -> requirements change to 1 booster and 2 child seats, resetting confirmation.
+  await fireEvent.press(ride2Checkbox);
+  const combinedCheckbox = screen.getByRole("checkbox", {
+    name: "I have 1 booster and 2 child seats",
+  });
+  expect(combinedCheckbox.props.accessibilityState?.checked).toBe(false);
+  expect(screen.getByRole("button", { name: "Confirm 2 drives" })).toBeDisabled();
+
+  // Confirm combined requirements, then change car -> resets confirmation.
+  await fireEvent.press(combinedCheckbox);
+  expect(screen.getByRole("button", { name: "Confirm 2 drives" })).not.toBeDisabled();
+  await fireEvent.press(screen.getByRole("button", { name: "Car" }));
+  await fireEvent.press(screen.getByText("Backup SUV · 5 seats"));
+  expect(
+    screen.getByRole("checkbox", { name: "I have 1 booster and 2 child seats" })
+      .props.accessibilityState?.checked,
+  ).toBe(false);
+  expect(screen.getByRole("button", { name: "Confirm 2 drives" })).toBeDisabled();
 });

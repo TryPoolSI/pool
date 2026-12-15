@@ -97,7 +97,9 @@ export function OpenDrivesForm({
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     candidates.filter((ride) => car && carFitsRide(car, ride)).map((r) => r.ride_id),
   );
-  const [restraintsConfirmed, setRestraintsConfirmed] = useState(false);
+  const [confirmedRestraintsKey, setConfirmedRestraintsKey] = useState<
+    string | null
+  >(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<ClaimOpenDriveResult[] | null>(null);
@@ -113,6 +115,11 @@ export function OpenDrivesForm({
   );
   const needs = batchSeatNeeds(selectedRides);
   const needsRestraints = needs.labels.length > 0;
+  const restraintsKey = needsRestraints
+    ? `${car.id}:${car.version}:${needs.maxBoosters}:${needs.maxChildSeats}`
+    : null;
+  const restraintsConfirmed =
+    restraintsKey !== null && confirmedRestraintsKey === restraintsKey;
   const allFittingSelected =
     fittingRides.length > 0 && activeSelectedIds.length === fittingRides.length;
 
@@ -129,6 +136,7 @@ export function OpenDrivesForm({
   function handleCarChange(nextCarId: string) {
     const nextCar = cars.find((option) => option.id === nextCarId);
     setSelectedCarId(nextCarId);
+    setConfirmedRestraintsKey(null);
     setError(null);
     setResults(null);
     if (nextCar) {
@@ -327,7 +335,9 @@ export function OpenDrivesForm({
           accessibilityLabel={`I have ${needs.labels.join(" and ")}`}
           onPress={() => {
             setError(null);
-            setRestraintsConfirmed((current) => !current);
+            setConfirmedRestraintsKey((current) =>
+              current === restraintsKey ? null : restraintsKey,
+            );
           }}
           style={{
             flexDirection: "row",
