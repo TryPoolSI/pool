@@ -246,11 +246,17 @@ begin
         select 1
         from public.driver_assignments da_any
         where da_any.ride_id = r.id
-          and da_any.released_at is null
+          and (
+            da_any.released_at is null
+            or (da_any.id = rt.assignment_id and da_any.release_reason = 'completed')
+          )
       ) as has_driver
     from public.rides r
     join public.circles c
       on c.id = r.circle_id
+    left join public.ride_trips rt
+      on rt.ride_id = r.id
+     and rt.completed_at is not null
     left join public.circle_families cf
       on cf.circle_id = r.circle_id
      and cf.family_id = v_family_id
@@ -261,7 +267,10 @@ begin
     left join public.driver_assignments da_self
       on da_self.ride_id = r.id
      and da_self.driver_id = v_token.user_id
-     and da_self.released_at is null
+     and (
+       da_self.released_at is null
+       or (da_self.id = rt.assignment_id and da_self.release_reason = 'completed')
+     )
     where r.ends_at >= now() - interval '14 days'
       and r.starts_at <= now() + interval '180 days'
       and (
