@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { newRequestId } from "@/lib/request-id";
 import { addressOverrides } from "@/lib/ride-reuse";
 import {
@@ -60,11 +60,15 @@ export function RideRouteFields({
   familyName,
   initial,
   direction,
+  hideDirection = false,
+  onLocationsChange,
 }: {
   familyId: string;
   familyName?: string;
   initial?: RouteLocations;
   direction?: string;
+  hideDirection?: boolean;
+  onLocationsChange?: (locations: RouteLocations) => void;
 }) {
   const routes = useSavedRoutes(familyId);
   const [locations, setLocations] = useState(initial ?? initialLocations);
@@ -82,9 +86,14 @@ export function RideRouteFields({
     if (!route) return;
     const { pickup_summary, destination_summary, pickup, destination } = route;
     const exact = { pickup_summary, destination_summary, pickup, destination };
-    setLocations(initial ? addressOverrides(exact) : exact);
+    const next = initial ? addressOverrides(exact) : exact;
+    setLocations(next);
     setSelectedRoute(id);
   }
+
+  useEffect(() => {
+    onLocationsChange?.(locations);
+  }, [locations, onLocationsChange]);
   const canSave = Boolean(
     locations.pickup_summary.trim() && locations.destination_summary.trim(),
   );
@@ -140,7 +149,7 @@ export function RideRouteFields({
       <UI.Paragraph>
         Use place names. Invited families see these before they join.
       </UI.Paragraph>
-      {direction ? (
+      {hideDirection ? null : direction ? (
         <UI.Paragraph>
           Direction · {direction === "return" ? "Return" : "Outbound"}
         </UI.Paragraph>

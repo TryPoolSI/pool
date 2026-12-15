@@ -204,6 +204,10 @@ test("settings preserve edits across refresh and conflict and require a second s
           abortSignal: async () =>
             result({ version: 0, settings: defaults, defaults }),
         };
+      if (name === "push_devices")
+        return {
+          abortSignal: async () => result([]),
+        };
       versions.push(args.p_version);
       return Promise.resolve(
         versions.length === 1

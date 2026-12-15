@@ -131,4 +131,17 @@ removal and cancellation. Browser scenarios exercise authenticated command RPCs,
 including replaying under unrelated/coordinator sessions, real manual membership
 invitations, DST validation, enrollment, schedule, withdrawal and cancellation.
 No vehicles, driver selection, approvals, progress, maps, recurrence, notifications,
-native work or visual parity are included.
+native work or visual parity are included in R4 itself.
+
+## Recurring ride series and schedule import
+
+Guardians can also create a repeating weekly series or import an `.ics` / CSV
+team schedule at `/app/rides/series/new` (`create_ride_series`, capped at 60
+occurrences per series). Each occurrence materializes a standard `public.rides`
+row linked by `series_id`, preserving R4–R7 per-ride driver confirmations,
+replacements, handoffs, and privacy boundaries.
+
+Invited families can open `/app/rides/series/[id]` (`ride_series_detail`) to
+join or decline all pending rides in the series at once (`respond_to_series_invitations`)
+with their own children, while the creating guardian can cancel remaining
+unstarted rides (`cancel_series_rides`).
