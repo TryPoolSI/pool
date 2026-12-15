@@ -25,6 +25,11 @@ import { AddVehicleForm, DriverForm } from "../../driver-form";
 import { AskDriverForm } from "../../ride-vehicles";
 import { HandoffPanel } from "../../handoff-panel";
 import { RideLocationCard } from "../../ride-location-card";
+import {
+  RideCheckinBanner,
+  RideCheckinsPanel,
+} from "../../ride-checkins-card";
+import { canDriverUseRideCheckins } from "@/lib/ride-checkins";
 import { MultiStopSetupFields } from "../../ride-stop-fields";
 import { RideStopsPanel } from "../../ride-stops-panel";
 import { HomeDriverOffer, type OfferCar } from "../../home-driver-offer";
@@ -175,6 +180,7 @@ async function loadRideDetail({
     });
     // On the day, the trip's own steps lead.
     const underway = started && !completed;
+    const canUseCheckins = canDriverUseRideCheckins(status);
     const { tripCard, card } = tripFirst(underway);
     const trip = tripCard(
       exact.data && (
@@ -262,6 +268,16 @@ async function loadRideDetail({
           )}
         </UI.Section>,
       ),
+      <Fragment key="ride-checkins">
+        {canUseCheckins && (
+          <RideCheckinsPanel
+            key={id}
+            rideId={id}
+            timezone={status.timezone}
+            enabled={canUseCheckins}
+          />
+        )}
+      </Fragment>,
       card(
         "stops",
         exact.data && (
@@ -328,6 +344,11 @@ async function loadRideDetail({
               {summary.detail}
             </UI.Paragraph>
           )}
+          <RideCheckinBanner
+            rideId={id}
+            timezone={status.timezone}
+            enabled={canUseCheckins}
+          />
           {underway ? [trip, ...cards] : [...cards, trip]}
           {(more.changeCar || more.stepBack) && (
             <Disclosure title="More">
@@ -526,12 +547,13 @@ function Layout({
   driver,
   riders,
   where,
+  checkins,
   location,
   trip,
   more,
   underway,
 }: Record<
-  "lead" | "driver" | "riders" | "where" | "location" | "trip" | "more",
+  "lead" | "driver" | "riders" | "where" | "checkins" | "location" | "trip" | "more",
   React.ReactNode
 > & { underway: boolean }) {
   const { width } = useWindowDimensions();
@@ -541,6 +563,7 @@ function Layout({
     return underway
       ? [
           tripCard(trip),
+          <Fragment key="ride-checkins">{checkins}</Fragment>,
           card("driver", driver),
           card("riders", riders),
           card("where", where),
@@ -549,6 +572,7 @@ function Layout({
         ]
       : [
           card("lead", lead),
+          <Fragment key="ride-checkins">{checkins}</Fragment>,
           card("driver", driver),
           card("riders", riders),
           card("where", where),
@@ -566,9 +590,15 @@ function Layout({
     >
       <View style={{ flex: 3, minWidth: 0 }}>
         {underway
-          ? [tripCard(trip), card("driver", driver), card("more", more)]
+          ? [
+              tripCard(trip),
+              <Fragment key="ride-checkins">{checkins}</Fragment>,
+              card("driver", driver),
+              card("more", more),
+            ]
           : [
               card("lead", lead),
+              <Fragment key="ride-checkins">{checkins}</Fragment>,
               card("driver", driver),
               tripCard(trip),
               card("more", more),
@@ -1120,6 +1150,10 @@ const RideDetail = createScreen(
       </Disclosure>
     ) : null;
 
+    const canUseCheckins = Boolean(
+      (joined && ownRiders.length > 0) || canDriverUseRideCheckins(status),
+    );
+
     return (
       <>
         <PageHeading
@@ -1139,6 +1173,11 @@ const RideDetail = createScreen(
             Series: {seriesRef.title} →
           </Link>
         )}
+        <RideCheckinBanner
+          rideId={id}
+          timezone={offer.timezone}
+          enabled={canUseCheckins}
+        />
         {replanChild && (
           <NextStep title="Choose a new meeting plan">
             <UI.Paragraph style={plain}>Pickup can start once every child has a meeting plan.</UI.Paragraph>
@@ -1172,6 +1211,16 @@ const RideDetail = createScreen(
           driver={driverCard}
           riders={ridersCard}
           where={whereCard}
+          checkins={
+            canUseCheckins ? (
+              <RideCheckinsPanel
+                key={id}
+                rideId={id}
+                timezone={offer.timezone}
+                enabled={canUseCheckins}
+              />
+            ) : null
+          }
           location={
             exact && !cancelled &&
             ((joined && ownRiders.length > 0) || status?.is_current_driver) ? (
