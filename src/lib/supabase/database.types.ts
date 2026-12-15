@@ -685,6 +685,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"ride_stops": {
+                  Row: {
+                    "address": string,"child_id": string | null,"created_at": string,"family_id": string,"id": string,"kind": string,"label": string,"ride_id": string,"stop_order": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address": string,"child_id"?: string | null,"created_at"?: string,"family_id": string,"id"?: string,"kind": string,"label": string,"ride_id": string,"stop_order": number,"updated_at"?: string
+                  }
+                  Update: {
+                    "address"?: string,"child_id"?: string | null,"created_at"?: string,"family_id"?: string,"id"?: string,"kind"?: string,"label"?: string,"ride_id"?: string,"stop_order"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "ride_stops_child_id_family_id_fkey"
+      columns: ["child_id","family_id"]
+isOneToOne: false
+      referencedRelation: "children"
+      referencedColumns: ["id","family_id"]
+    },{
+      foreignKeyName: "ride_stops_ride_id_family_id_fkey"
+      columns: ["ride_id","family_id"]
+isOneToOne: false
+      referencedRelation: "ride_families"
+      referencedColumns: ["ride_id","family_id"]
+    },{
+      foreignKeyName: "ride_stops_ride_id_fkey"
+      columns: ["ride_id"]
+isOneToOne: false
+      referencedRelation: "rides"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"ride_trips": {
                   Row: {
                     "assignment_id": string,"completed_at": string | null,"ride_id": string,"ride_revision": number,"started_at": string
@@ -713,14 +745,14 @@ isOneToOne: true
                   ]
                 },"rides": {
                   Row: {
-                    "cancelled_at": string | null,"cancelled_by": string | null,"circle_id": string,"created_at": string,"created_by": string,"creation_digest": string,"creator_family_id": string,"destination_summary": string,"direction": string,"ends_at": string,"id": string,"pickup_summary": string,"revision": number,"series_id": string | null,"starts_at": string,"timezone": string
+                    "cancelled_at": string | null,"cancelled_by": string | null,"circle_id": string,"created_at": string,"created_by": string,"creation_digest": string,"creator_family_id": string,"destination_summary": string,"direction": string,"ends_at": string,"id": string,"multi_stop_dropoff": boolean,"multi_stop_pickup": boolean,"pickup_summary": string,"revision": number,"series_id": string | null,"starts_at": string,"timezone": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancelled_at"?: string | null,"cancelled_by"?: string | null,"circle_id": string,"created_at"?: string,"created_by": string,"creation_digest": string,"creator_family_id": string,"destination_summary": string,"direction": string,"ends_at": string,"id": string,"pickup_summary": string,"revision"?: number,"series_id"?: string | null,"starts_at": string,"timezone": string
+                    "cancelled_at"?: string | null,"cancelled_by"?: string | null,"circle_id": string,"created_at"?: string,"created_by": string,"creation_digest": string,"creator_family_id": string,"destination_summary": string,"direction": string,"ends_at": string,"id": string,"multi_stop_dropoff"?: boolean,"multi_stop_pickup"?: boolean,"pickup_summary": string,"revision"?: number,"series_id"?: string | null,"starts_at": string,"timezone": string
                   }
                   Update: {
-                    "cancelled_at"?: string | null,"cancelled_by"?: string | null,"circle_id"?: string,"created_at"?: string,"created_by"?: string,"creation_digest"?: string,"creator_family_id"?: string,"destination_summary"?: string,"direction"?: string,"ends_at"?: string,"id"?: string,"pickup_summary"?: string,"revision"?: number,"series_id"?: string | null,"starts_at"?: string,"timezone"?: string
+                    "cancelled_at"?: string | null,"cancelled_by"?: string | null,"circle_id"?: string,"created_at"?: string,"created_by"?: string,"creation_digest"?: string,"creator_family_id"?: string,"destination_summary"?: string,"direction"?: string,"ends_at"?: string,"id"?: string,"multi_stop_dropoff"?: boolean,"multi_stop_pickup"?: boolean,"pickup_summary"?: string,"revision"?: number,"series_id"?: string | null,"starts_at"?: string,"timezone"?: string
                   }
                   Relationships: [
                     {
@@ -861,7 +893,7 @@ isOneToOne: false
             }[]
                            },
 "create_ride":
-{ Args: { "p_child_ids": (string)[],"p_circle_id": string,"p_destination": string,"p_destination_summary": string,"p_direction": string,"p_ends_at": string,"p_family_id": string,"p_id": string,"p_invited_family_ids": (string)[],"p_pickup": string,"p_pickup_summary": string,"p_starts_at": string,"p_timezone": string }; Returns: string
+{ Args: { "p_child_ids": (string)[],"p_circle_id": string,"p_destination": string,"p_destination_summary": string,"p_direction": string,"p_dropoff_stop_address"?: string,"p_dropoff_stop_label"?: string,"p_ends_at": string,"p_family_id": string,"p_id": string,"p_invited_family_ids": (string)[],"p_multi_stop_dropoff"?: boolean,"p_multi_stop_pickup"?: boolean,"p_pickup": string,"p_pickup_stop_address"?: string,"p_pickup_stop_label"?: string,"p_pickup_summary": string,"p_starts_at": string,"p_timezone": string }; Returns: string
                            },
 "create_ride_series":
 { Args: { "p_child_ids": (string)[],"p_circle_id": string,"p_family_id": string,"p_invited_family_ids": (string)[],"p_occurrences": Json,"p_series_id": string,"p_source_kind": string,"p_timezone": string,"p_title": string }; Returns: Json
@@ -1015,6 +1047,12 @@ isOneToOne: false
 "remove_family_member":
 { Args: { "p_family_id": string,"p_user_id": string }; Returns: undefined
                            },
+"remove_ride_stop":
+{ Args: { "p_ride_id": string,"p_stop_id": string }; Returns: undefined
+                           },
+"reorder_ride_stops":
+{ Args: { "p_kind": string,"p_ride_id": string,"p_stop_ids": (string)[] }; Returns: undefined
+                           },
 "report_arrival":
 { Args: { "p_child_id": string,"p_request_id": string,"p_revision": number,"p_ride_id": string,"p_version": number }; Returns: string
                            },
@@ -1078,6 +1116,9 @@ isOneToOne: false
               "series_id": string,"title": string
             }[]
                            },
+"ride_stops_optimization_context":
+{ Args: { "p_kind": string,"p_reserve"?: boolean,"p_ride_id": string }; Returns: Json
+                           },
 "ride_updates":
 { Args: { "p_limit"?: number,"p_since": string }; Returns: {
               "destination_summary": string,"kind": string,"occurred_at": string,"pickup_summary": string,"ride_id": string,"starts_at": string,"timezone": string,"who": string
@@ -1103,6 +1144,9 @@ isOneToOne: false
 "save_ride_planning_preferences":
 { Args: { "p_preselect_original_families": boolean,"p_return_buffer_minutes": number }; Returns: undefined
                            },
+"save_ride_stop":
+{ Args: { "p_address": string,"p_child_id"?: string,"p_enable_multi_stop"?: boolean,"p_family_id": string,"p_kind": string,"p_label": string,"p_ride_id": string }; Returns: string
+                           },
 "save_route":
 { Args: { "p_destination": string,"p_destination_summary": string,"p_family_id": string,"p_id": string,"p_name": string,"p_pickup": string,"p_pickup_summary": string }; Returns: string
                            },
@@ -1121,6 +1165,9 @@ isOneToOne: false
                            },
 "set_own_ride_riders":
 { Args: { "p_child_ids": (string)[],"p_family_id": string,"p_revision": number,"p_ride_id": string }; Returns: number
+                           },
+"set_ride_multi_stop":
+{ Args: { "p_family_id": string,"p_multi_stop_dropoff": boolean,"p_multi_stop_pickup": boolean,"p_ride_id": string }; Returns: undefined
                            },
 "trip_attention":
 { Args: { "p_after_id"?: string,"p_limit"?: number }; Returns: {

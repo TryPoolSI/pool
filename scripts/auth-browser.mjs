@@ -42,6 +42,7 @@ import { rideSeriesPermissionTests } from "./ride-series-permissions.mjs";
 import { pushPermissionTests } from "./push-permissions.mjs";
 import { practiceHandoffPermissionTests, practiceHandoffUpgrade } from "./practice-handoff-permissions.mjs";
 import { rideMapPermissionTests } from "./ride-map-permissions.mjs";
+import { rideStopsPermissionTests } from "./ride-stops-permissions.mjs";
 import { calendarSyncPermissionTests } from "./calendar-sync-permissions.mjs";
 
 // No external URL/key options: this command can only use the fresh CLI project
@@ -447,6 +448,7 @@ try {
   await replacementPermissionTests(status, sql);
   await familyVehiclePermissionTests(status, sql);
   await rideMapPermissionTests(status, sql);
+  await rideStopsPermissionTests(status, sql);
   await notificationPermissionTests(status, sql);
   await rideSeriesPermissionTests(status);
   await pushPermissionTests(status, sql);
@@ -559,6 +561,8 @@ try {
                         ? ["tests/auth/handoffs.spec.mjs", "tests/auth/practice-handoffs.spec.mjs"]
                         : process.argv.includes("--ride-maps-only")
                           ? ["tests/auth/ride-maps.spec.mjs"]
+                          : process.argv.includes("--ride-stops-only")
+                            ? ["tests/auth/ride-stops.spec.mjs"]
                           : process.argv.includes("--calendar-only")
                             ? ["tests/auth/calendar-sync.spec.mjs"]
                             : process.argv.includes("--series-only")

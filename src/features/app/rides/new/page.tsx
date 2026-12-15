@@ -173,7 +173,7 @@ function Planner({
           timezone={timezone}
         />
       </UI.Box>
-      <RideRouteFields familyId={family.id} />
+      <RideRouteFields familyId={family.id} familyName={family.name} />
       <UI.Box className="form-section">
         <UI.Heading2>Who’s riding</UI.Heading2>
         <ChildChoices selectOnly>{riders}</ChildChoices>

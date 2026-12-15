@@ -25,7 +25,10 @@ import { AddVehicleForm, DriverForm } from "../../driver-form";
 import { AskDriverForm } from "../../ride-vehicles";
 import { HandoffPanel } from "../../handoff-panel";
 import { RideLocationCard } from "../../ride-location-card";
+import { MultiStopSetupFields } from "../../ride-stop-fields";
+import { RideStopsPanel } from "../../ride-stops-panel";
 import { HomeDriverOffer, type OfferCar } from "../../home-driver-offer";
+import type { RideStop } from "@/lib/ride-stops";
 import {
   DriverMore,
   DriverReply,
@@ -115,7 +118,7 @@ async function loadRideDetail({
       status?.is_current_driver ||
       status?.is_completed_driver)
   ) {
-    const [exact, enrolled, assignedVehicle] = await Promise.all([
+    const [exact, enrolled, rideMeta, rideStops, assignedVehicle] = await Promise.all([
       client
         .from("ride_locations")
         .select("pickup,destination")
@@ -126,10 +129,30 @@ async function loadRideDetail({
         .select("child_id,display_name,seat_requirement")
         .eq("ride_id", id)
         .order("display_name"),
+      client
+        .from("rides")
+        .select("circle_id,multi_stop_pickup,multi_stop_dropoff")
+        .eq("id", id)
+        .maybeSingle(),
+      client
+        .from("ride_stops")
+        .select("id,ride_id,stop_order,kind,family_id,child_id,label,address")
+        .eq("ride_id", id)
+        .order("stop_order"),
       loadAssignedVehicle(client, status),
     ]);
-    if (exact.error || enrolled.error)
+    if (exact.error || enrolled.error || rideMeta.error || rideStops.error)
       throw new Error("Pool couldn’t load this ride. Try again.");
+    const driverRoster = rideMeta.data?.circle_id
+      ? await client.rpc("circle_roster", { p_circle_id: rideMeta.data.circle_id })
+      : { data: [], error: null };
+    const driverFamilyNames = new Map<string, string>(
+      (driverRoster.data ?? []).map((item) => [item.family_id, item.family_name] as const),
+    );
+    const driverRiderNames = new Map<string, string>(
+      enrolled.data.map((rider) => [rider.child_id, rider.display_name] as const),
+    );
+    const driverStops = (rideStops.data ?? []) as RideStop[];
     const summary = rideSummary({
       cancelled: Boolean(status.cancelled_at),
       status,
@@ -239,6 +262,25 @@ async function loadRideDetail({
           )}
         </UI.Section>,
       ),
+      card(
+        "stops",
+        exact.data && (
+          <RideStopsPanel
+            rideId={id}
+            stops={driverStops}
+            multiStopPickup={Boolean(rideMeta.data?.multi_stop_pickup)}
+            multiStopDropoff={Boolean(rideMeta.data?.multi_stop_dropoff)}
+            familyNames={driverFamilyNames}
+            riderNames={driverRiderNames}
+            canEditOwnStops={false}
+            canReorder={
+              Boolean(status.is_current_driver) &&
+              !status.cancelled_at &&
+              !started
+            }
+          />
+        ),
+      ),
       <Fragment key="ride-map">
         {exact.data && status.is_current_driver && !status.cancelled_at && (
           <RideLocationCard
@@ -320,6 +362,8 @@ async function loadRideDetail({
     families,
     children,
     locations,
+    rideMeta,
+    rideStops,
     riders,
     participation,
     roster,
@@ -339,6 +383,16 @@ async function loadRideDetail({
       .select("pickup,destination")
       .eq("ride_id", id)
       .maybeSingle(),
+    client
+      .from("rides")
+      .select("multi_stop_pickup,multi_stop_dropoff")
+      .eq("id", id)
+      .maybeSingle(),
+    client
+      .from("ride_stops")
+      .select("id,ride_id,stop_order,kind,family_id,child_id,label,address")
+      .eq("ride_id", id)
+      .order("stop_order"),
     client
       .from("ride_riders")
       .select("family_id,child_id,display_name,seat_requirement")
@@ -360,6 +414,8 @@ async function loadRideDetail({
     families.error ||
     children.error ||
     locations.error ||
+    rideMeta.error ||
+    rideStops.error ||
     riders.error ||
     participation.error ||
     roster.error ||
@@ -411,6 +467,9 @@ async function loadRideDetail({
       reuseModes,
       children: children.data,
       exact: locations.data,
+      multiStopPickup: Boolean(rideMeta.data?.multi_stop_pickup),
+      multiStopDropoff: Boolean(rideMeta.data?.multi_stop_dropoff),
+      stops: (rideStops.data ?? []) as RideStop[],
       riders: riders.data,
       participation: participation.data,
       options: options.data,
@@ -563,6 +622,9 @@ const RideDetail = createScreen(
     reuseModes,
     children,
     exact,
+    multiStopPickup,
+    multiStopDropoff,
+    stops,
     riders,
     participation,
     options,
@@ -824,6 +886,46 @@ const RideDetail = createScreen(
                   <ChildChoices selected={ownRiders.map((r) => r.child_id)}>
                     {children}
                   </ChildChoices>
+                  <MultiStopSetupFields
+                    initialPickupEnabled={multiStopPickup}
+                    initialDropoffEnabled={multiStopDropoff}
+                    initialPickupLabel={
+                      stops.find(
+                        (s) =>
+                          s.family_id === offer.family_id &&
+                          s.kind === "pickup" &&
+                          s.child_id === null,
+                      )?.label ?? ""
+                    }
+                    initialPickupAddress={
+                      stops.find(
+                        (s) =>
+                          s.family_id === offer.family_id &&
+                          s.kind === "pickup" &&
+                          s.child_id === null,
+                      )?.address ?? ""
+                    }
+                    initialDropoffLabel={
+                      stops.find(
+                        (s) =>
+                          s.family_id === offer.family_id &&
+                          s.kind === "dropoff" &&
+                          s.child_id === null,
+                      )?.label ?? ""
+                    }
+                    initialDropoffAddress={
+                      stops.find(
+                        (s) =>
+                          s.family_id === offer.family_id &&
+                          s.kind === "dropoff" &&
+                          s.child_id === null,
+                      )?.address ?? ""
+                    }
+                    defaultStopLabel={familyName(offer.family_id)}
+                    lockEnabledPickup={multiStopPickup}
+                    lockEnabledDropoff={multiStopDropoff}
+                    includePresenceMarker
+                  />
                   <UI.Paragraph style={[plain, styles.small]}>
                     {covered
                       ? `Untick every child to take your family off this ride. ${
@@ -840,53 +942,78 @@ const RideDetail = createScreen(
       </UI.Section>
     ) : null;
 
+    const riderNames = new Map<string, string>(
+      riders.map((rider) => [rider.child_id, rider.display_name] as const),
+    );
+    const stopsCard = exact ? (
+      <RideStopsPanel
+        rideId={id}
+        stops={stops}
+        multiStopPickup={multiStopPickup}
+        multiStopDropoff={multiStopDropoff}
+        familyId={joined ? offer.family_id : undefined}
+        familyName={joined ? familyName(offer.family_id) : undefined}
+        ownRiders={ownRiders}
+        familyNames={familyNames}
+        riderNames={riderNames}
+        canEditOwnStops={joined && open && !locked}
+        canReorder={
+          open &&
+          ((joined && offer.can_cancel) || Boolean(status?.is_current_driver))
+        }
+      />
+    ) : null;
+
     const whereCard = (
-      <UI.Section>
-        <UI.Heading2 style={cardTitle}>Where</UI.Heading2>
-        <RouteSummary
-          pickup={exact?.pickup ?? offer.pickup_summary}
-          destination={exact?.destination ?? offer.destination_summary}
-        />
-        {!exact && (
-          <UI.Paragraph style={plain}>
-            Join to see addresses and who’s riding.
-          </UI.Paragraph>
-        )}
-        {reuseModes.length > 0 && (
-          <View style={styles.actionRow}>
-            {reuseModes.map((mode) => (
-              <Link key={mode} className="text-link" href={rideReusePath(mode, offer.id)}>
-                {rideReuseLabels[mode]}
-              </Link>
-            ))}
-          </View>
-        )}
-        {!cancelled && (
-          <View style={styles.actionRow}>
-            <UI.Button
-              className="secondary"
-              onPress={() =>
-                void exportRideIcs({
-                  id,
-                  revision: offer.revision,
-                  starts_at: offer.starts_at,
-                  ends_at: offer.ends_at,
-                  timezone: offer.timezone,
-                  direction: offer.direction,
-                  pickup_summary: offer.pickup_summary,
-                  destination_summary: offer.destination_summary,
-                  cancelled_at: offer.cancelled_at,
-                  family_status: offer.status,
-                  is_driver: Boolean(status?.is_current_driver),
-                  has_driver: status?.coverage === "confirmed",
-                })
-              }
-            >
-              Add to calendar (.ics)
-            </UI.Button>
-          </View>
-        )}
-      </UI.Section>
+      <>
+        <UI.Section>
+          <UI.Heading2 style={cardTitle}>Where</UI.Heading2>
+          <RouteSummary
+            pickup={exact?.pickup ?? offer.pickup_summary}
+            destination={exact?.destination ?? offer.destination_summary}
+          />
+          {!exact && (
+            <UI.Paragraph style={plain}>
+              Join to see addresses and who’s riding.
+            </UI.Paragraph>
+          )}
+          {reuseModes.length > 0 && (
+            <View style={styles.actionRow}>
+              {reuseModes.map((mode) => (
+                <Link key={mode} className="text-link" href={rideReusePath(mode, offer.id)}>
+                  {rideReuseLabels[mode]}
+                </Link>
+              ))}
+            </View>
+          )}
+          {!cancelled && (
+            <View style={styles.actionRow}>
+              <UI.Button
+                className="secondary"
+                onPress={() =>
+                  void exportRideIcs({
+                    id,
+                    revision: offer.revision,
+                    starts_at: offer.starts_at,
+                    ends_at: offer.ends_at,
+                    timezone: offer.timezone,
+                    direction: offer.direction,
+                    pickup_summary: offer.pickup_summary,
+                    destination_summary: offer.destination_summary,
+                    cancelled_at: offer.cancelled_at,
+                    family_status: offer.status,
+                    is_driver: Boolean(status?.is_current_driver),
+                    has_driver: status?.coverage === "confirmed",
+                  })
+                }
+              >
+                Add to calendar (.ics)
+              </UI.Button>
+            </View>
+          )}
+        </UI.Section>
+        {stopsCard}
+      </>
     );
 
     const rejoin =
