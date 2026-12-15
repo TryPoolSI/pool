@@ -25,6 +25,26 @@ isOneToOne: true
       referencedColumns: ["id"]
     }
                   ]
+                },"calendar_feed_tokens": {
+                  Row: {
+                    "created_at": string,"include_invited": boolean,"revoked_at": string | null,"rotated_at": string,"token_digest": string,"token_last4": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"include_invited"?: boolean,"revoked_at"?: string | null,"rotated_at"?: string,"token_digest": string,"token_last4": string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"include_invited"?: boolean,"revoked_at"?: string | null,"rotated_at"?: string,"token_digest"?: string,"token_last4"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "calendar_feed_tokens_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: true
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"child_handoff_adults": {
                   Row: {
                     "adult_family_id": string,"adult_id": string,"approved_by": string,"child_family_id": string,"child_id": string,"circle_id": string,"revoked_at": string | null,"version": number
@@ -827,6 +847,12 @@ isOneToOne: false
               "family_id": string,"status": string
             }[]
                            },
+"calendar_feed_for_token":
+{ Args: { "p_token_digest": string }; Returns: Json
+                           },
+"calendar_feed_status":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "cancel_driver_proposal":
 { Args: { "p_family_id": string,"p_id": string,"p_revision": number }; Returns: string
                            },
@@ -893,7 +919,7 @@ isOneToOne: false
                            },
 "driver_inbox":
 { Args: { "p_after_id"?: string,"p_after_start"?: string,"p_limit"?: number,"p_pending_only"?: boolean }; Returns: {
-              "accepted_at": string,"available_seats": number,"booster_count": number,"cancelled_at": string,"child_seat_count": number,"consent_count": number,"coverage": string,"current_assignment_id": string,"current_assignment_release_reason": string,"current_assignment_revision": number,"current_driver_name": string,"current_proposal_id": string,"current_proposal_revision": number,"deadline": string,"destination_summary": string,"driver_id": string,"driver_name": string,"ends_at": string,"is_completed_driver": boolean,"is_current_driver": boolean,"is_driver": boolean,"mode": string,"passenger_seats": number,"pickup_summary": string,"proposal_id": string,"proposal_status": string,"restraints_confirmed": boolean,"ride_id": string,"ride_revision": number,"rider_count": number,"starts_at": string,"timezone": string,"vehicle_id": string,"vehicle_label": string,"vehicle_version": number
+              "accepted_at": string,"available_seats": number,"booster_count": number,"cancelled_at": string,"child_seat_count": number,"consent_count": number,"coverage": string,"current_assignment_id": string,"current_assignment_release_reason": string,"current_assignment_revision": number,"current_driver_name": string,"current_proposal_id": string,"current_proposal_revision": number,"deadline": string,"destination_summary": string,"direction": string,"driver_id": string,"driver_name": string,"ends_at": string,"is_completed_driver": boolean,"is_current_driver": boolean,"is_driver": boolean,"mode": string,"passenger_seats": number,"pickup_summary": string,"proposal_id": string,"proposal_status": string,"restraints_confirmed": boolean,"ride_id": string,"ride_revision": number,"rider_count": number,"starts_at": string,"timezone": string,"vehicle_id": string,"vehicle_label": string,"vehicle_version": number
             }[]
                            },
 "driver_options":
@@ -903,12 +929,12 @@ isOneToOne: false
                            },
 "driver_status":
 { Args: { "p_ride_id": string }; Returns: {
-              "accepted_at": string,"available_seats": number,"booster_count": number,"cancelled_at": string,"child_seat_count": number,"consent_count": number,"coverage": string,"current_assignment_id": string,"current_assignment_release_reason": string,"current_assignment_revision": number,"current_driver_name": string,"current_proposal_id": string,"current_proposal_revision": number,"deadline": string,"destination_summary": string,"driver_id": string,"driver_name": string,"ends_at": string,"is_completed_driver": boolean,"is_current_driver": boolean,"is_driver": boolean,"mode": string,"passenger_seats": number,"pickup_summary": string,"proposal_id": string,"proposal_status": string,"restraints_confirmed": boolean,"ride_id": string,"ride_revision": number,"rider_count": number,"starts_at": string,"timezone": string,"vehicle_id": string,"vehicle_label": string,"vehicle_version": number
+              "accepted_at": string,"available_seats": number,"booster_count": number,"cancelled_at": string,"child_seat_count": number,"consent_count": number,"coverage": string,"current_assignment_id": string,"current_assignment_release_reason": string,"current_assignment_revision": number,"current_driver_name": string,"current_proposal_id": string,"current_proposal_revision": number,"deadline": string,"destination_summary": string,"direction": string,"driver_id": string,"driver_name": string,"ends_at": string,"is_completed_driver": boolean,"is_current_driver": boolean,"is_driver": boolean,"mode": string,"passenger_seats": number,"pickup_summary": string,"proposal_id": string,"proposal_status": string,"restraints_confirmed": boolean,"ride_id": string,"ride_revision": number,"rider_count": number,"starts_at": string,"timezone": string,"vehicle_id": string,"vehicle_label": string,"vehicle_version": number
             }[]
                            },
 "driver_statuses":
 { Args: { "p_ride_ids": (string)[] }; Returns: {
-              "accepted_at": string,"available_seats": number,"booster_count": number,"cancelled_at": string,"child_seat_count": number,"consent_count": number,"coverage": string,"current_assignment_id": string,"current_assignment_release_reason": string,"current_assignment_revision": number,"current_driver_name": string,"current_proposal_id": string,"current_proposal_revision": number,"deadline": string,"destination_summary": string,"driver_id": string,"driver_name": string,"ends_at": string,"is_completed_driver": boolean,"is_current_driver": boolean,"is_driver": boolean,"mode": string,"passenger_seats": number,"pickup_summary": string,"proposal_id": string,"proposal_status": string,"restraints_confirmed": boolean,"ride_id": string,"ride_revision": number,"rider_count": number,"starts_at": string,"timezone": string,"vehicle_id": string,"vehicle_label": string,"vehicle_version": number
+              "accepted_at": string,"available_seats": number,"booster_count": number,"cancelled_at": string,"child_seat_count": number,"consent_count": number,"coverage": string,"current_assignment_id": string,"current_assignment_release_reason": string,"current_assignment_revision": number,"current_driver_name": string,"current_proposal_id": string,"current_proposal_revision": number,"deadline": string,"destination_summary": string,"direction": string,"driver_id": string,"driver_name": string,"ends_at": string,"is_completed_driver": boolean,"is_current_driver": boolean,"is_driver": boolean,"mode": string,"passenger_seats": number,"pickup_summary": string,"proposal_id": string,"proposal_status": string,"restraints_confirmed": boolean,"ride_id": string,"ride_revision": number,"rider_count": number,"starts_at": string,"timezone": string,"vehicle_id": string,"vehicle_label": string,"vehicle_version": number
             }[]
                            },
 "family_has_active_vehicle":
@@ -1048,6 +1074,9 @@ isOneToOne: false
 "respond_to_series_invitations":
 { Args: { "p_accept": boolean,"p_child_ids": (string)[],"p_family_id": string,"p_ride_ids"?: (string)[],"p_series_id": string }; Returns: Json
                            },
+"revoke_calendar_feed_token":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "revoke_invitation":
 { Args: { "p_id": string }; Returns: undefined
                            },
@@ -1095,6 +1124,9 @@ isOneToOne: false
               "destination_summary": string,"kind": string,"occurred_at": string,"pickup_summary": string,"ride_id": string,"starts_at": string,"timezone": string,"who": string
             }[]
                            },
+"rotate_calendar_feed_token":
+{ Args: { "p_include_invited"?: boolean }; Returns: Json
+                           },
 "rotate_personal_code":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
@@ -1141,6 +1173,9 @@ isOneToOne: false
 { Args: { "p_after_id"?: string,"p_limit"?: number }; Returns: {
               "awaiting_count": number,"destination_summary": string,"is_driver": boolean,"missing_recipient_count": number,"pickup_summary": string,"ride_id": string,"started_at": string
             }[]
+                           },
+"update_calendar_feed_preferences":
+{ Args: { "p_include_invited": boolean }; Returns: Json
                            },
 "withdraw_driver":
 { Args: { "p_id": string,"p_revision": number }; Returns: string

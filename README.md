@@ -148,4 +148,5 @@ validation. See [deployment](docs/deployment.md).
 
 Backend behavior is documented in [membership](docs/membership.md),
 [ride planning](docs/ride-planning.md), [driver confirmation](docs/driver-confirmation.md),
-[handoffs](docs/ride-handoffs.md) and [replacements](docs/driver-replacements.md).
+[handoffs](docs/ride-handoffs.md), [replacements](docs/driver-replacements.md) and
+[calendar sync](docs/calendar-sync.md).
