@@ -481,10 +481,12 @@ language sql stable set search_path = '' as $$
   left join public.circles c on c.id = f.circle_id
   left join public.profiles pr on pr.id = f.subject_id
   where f.actor_id is distinct from p_actor and (
-    (f.kind in ('guardian_joined','guardian_left') and f.subject_id <> p_actor and pool_private.owns_family(f.family_id)
+    (f.kind in ('guardian_joined','guardian_left') and f.subject_id <> p_actor
+      and pool_private.user_owns_family(p_actor, f.family_id)
       and exists (select from pool_private.notification_periods fp where fp.scope = 'family'
         and fp.parent_id = f.family_id and fp.member_id = p_actor and fp.activated_at <= f.occurred_at))
-    or (f.kind in ('circle_joined','circle_left') and pool_private.coordinates(f.circle_id)
+    or (f.kind in ('circle_joined','circle_left')
+      and pool_private.user_coordinates_circle(p_actor, f.circle_id)
       and exists (select from pool_private.notification_periods fp
         join pool_private.notification_periods cp on cp.scope = 'circle' and cp.parent_id = c.id and cp.member_id = fp.parent_id
         where fp.scope = 'family' and fp.parent_id = c.coordinator_family_id and fp.member_id = p_actor

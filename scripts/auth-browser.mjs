@@ -38,9 +38,13 @@ import {
 import { migrationDatabaseTests } from "./migration-database-tests.mjs";
 import { familyVehiclePermissionTests } from "./family-vehicle-permissions.mjs";
 import { notificationPermissionTests, notificationUpgradeIdentity } from "./notification-permissions.mjs";
+import { rideSeriesPermissionTests } from "./ride-series-permissions.mjs";
+import { pushPermissionTests } from "./push-permissions.mjs";
 import { practiceHandoffPermissionTests, practiceHandoffUpgrade } from "./practice-handoff-permissions.mjs";
 import { rideMapPermissionTests } from "./ride-map-permissions.mjs";
 import { rideCheckinPermissionTests } from "./ride-checkins-permissions.mjs";
+import { rideStopsPermissionTests } from "./ride-stops-permissions.mjs";
+import { calendarSyncPermissionTests } from "./calendar-sync-permissions.mjs";
 
 // No external URL/key options: this command can only use the fresh CLI project
 // it owns, on ports distinct from the developer's existing pool backend.
@@ -446,8 +450,12 @@ try {
   await familyVehiclePermissionTests(status, sql);
   await rideMapPermissionTests(status, sql);
   await rideCheckinPermissionTests(status, sql);
+  await rideStopsPermissionTests(status, sql);
   await notificationPermissionTests(status, sql);
+  await rideSeriesPermissionTests(status);
+  await pushPermissionTests(status, sql);
   await practiceHandoffPermissionTests(status, sql);
+  await calendarSyncPermissionTests(status, sql);
   await migrationDatabaseTests(status, sql);
   console.log(
     `${focusedBrowser ? "R2 upgrade" : "Clean and upgraded SQL schemas"}, generated types and real-session permissions passed.`,
@@ -557,7 +565,15 @@ try {
                           ? ["tests/auth/ride-maps.spec.mjs"]
                           : process.argv.includes("--ride-checkins-only")
                             ? ["tests/auth/ride-checkins.spec.mjs"]
-                            : process.argv.includes("--presentation-only")
+                            : process.argv.includes("--ride-stops-only")
+                              ? ["tests/auth/ride-stops.spec.mjs"]
+                              : process.argv.includes("--calendar-only")
+                                ? ["tests/auth/calendar-sync.spec.mjs"]
+                                : process.argv.includes("--series-only")
+                                  ? ["tests/auth/ride-series.spec.mjs"]
+                                  : process.argv.includes("--notifications-only")
+                                    ? ["tests/auth/notifications.spec.mjs"]
+                                    : process.argv.includes("--presentation-only")
                             ? ["tests/auth/presentation.spec.mjs"]
                             : process.argv.includes("--session-only")
                               ? [

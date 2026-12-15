@@ -9,6 +9,7 @@ import { SessionProblem } from "@/ui/session-problem";
 import { colors, compactHeight, radius, spacing, styles } from "@/ui/styles";
 import { tap } from "@/ui/haptics";
 import { createClient } from "@/lib/supabase/client";
+import { CALENDAR_SYNC_PATH } from "@/lib/auth/paths";
 import {
   dateInZone,
   deviceTimezone,
@@ -481,7 +482,16 @@ export default function Schedule() {
             />
           </View>
         }
-      />
+      >
+        <Link className="text-link" href={CALENDAR_SYNC_PATH}>
+          Calendar sync →
+        </Link>
+      </PageHeading>
+      <View style={{ marginBottom: spacing.sm }}>
+        <Link className="text-link" href="/app/rides/series/new">
+          Repeating series or schedule import →
+        </Link>
+      </View>
       {schedule.error && schedule.data && (
         <UI.Box>
           <UI.Paragraph role="alert">
