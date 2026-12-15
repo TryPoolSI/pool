@@ -19,6 +19,7 @@ import { loadPracticeStatuses, practiceRideFacts, type PracticeStatus } from "@/
 import { rideSummary } from "@/lib/ride-state";
 import { useSession } from "@/services/session";
 import { PageHeading, EmptyState, Icon } from "../presentation";
+import { OpenDrivesSheet } from "../open-drives-sheet";
 import { RideList } from "../ride-list";
 import {
   MAX_DATE,
@@ -414,7 +415,11 @@ export default function Schedule() {
     queryFn: async () => {
       const range = visibleDaysRange(periodStart, periodCount, zone);
       const { offers, statuses, practice, trips } = await loadPeriodRides(range, mode);
-      return { dayIndex: buildDayIndex(offers, statuses, practice, trips, zone), statuses };
+      return {
+        offers,
+        dayIndex: buildDayIndex(offers, statuses, practice, trips, zone),
+        statuses,
+      };
     },
     enabled: ready && !sessionError,
     retry: false,
@@ -469,16 +474,26 @@ export default function Schedule() {
       <PageHeading
         title="Schedule"
         action={
-          <View style={width <= 650 ? { alignSelf: "stretch" } : { minWidth: 184 }}>
-            <Segmented
-              label="Schedule view"
-              options={[
-                { value: "week", label: "Week" },
-                { value: "month", label: "Month" },
-              ]}
-              value={mode}
-              onChange={switchMode}
-            />
+          <View
+            style={[
+              styles.actionRow,
+              width <= 650 ? { alignSelf: "stretch" } : undefined,
+            ]}
+          >
+            <OpenDrivesSheet offers={schedule.data?.offers ?? []} />
+            <View
+              style={width <= 650 ? { flex: 1, minWidth: 160 } : { minWidth: 184 }}
+            >
+              <Segmented
+                label="Schedule view"
+                options={[
+                  { value: "week", label: "Week" },
+                  { value: "month", label: "Month" },
+                ]}
+                value={mode}
+                onChange={switchMode}
+              />
+            </View>
           </View>
         }
       />

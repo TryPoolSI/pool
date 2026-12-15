@@ -757,9 +757,19 @@ isOneToOne: false
 "cancel_ride":
 { Args: { "p_family_id": string,"p_revision": number,"p_ride_id": string }; Returns: number
                            },
+"circle_driving_balance":
+{ Args: { "p_circle_id": string,"p_days"?: number }; Returns: {
+              "completed_drives": number,"family_id": string,"family_name": string,"upcoming_uncovered_rides": number,"window_days": number
+            }[]
+                           },
 "circle_roster":
 { Args: { "p_circle_id": string }; Returns: {
               "family_id": string,"family_name": string
+            }[]
+                           },
+"claim_open_drives":
+{ Args: { "p_restraints": boolean,"p_ride_ids": (string)[],"p_vehicle_id": string,"p_vehicle_version": number }; Returns: {
+              "proposal_id": string,"reason": string,"ride_id": string,"status": string
             }[]
                            },
 "confirm_handoff":
