@@ -377,6 +377,29 @@ begin
   );
 end $$;
 
+create function pool_private.series_ride_families(p_series uuid, p_extra uuid) returns uuid[]
+language sql stable set search_path = '' as $$
+  select coalesce(array_agg(family_id order by family_id), '{}'::uuid[]) from (
+    select rf.family_id
+    from public.rides r
+    join public.ride_families rf on rf.ride_id = r.id
+    where r.series_id = p_series
+    union
+    select dp.driver_family_id
+    from public.rides r
+    join public.driver_proposals dp on dp.ride_id = r.id
+    where r.series_id = p_series and dp.status in ('pending', 'confirmed')
+    union
+    select q.adult_family_id
+    from public.rides r
+    join public.ride_handoffs h on h.ride_id = r.id
+    join public.ride_handoff_requests q on q.id = h.external_request_id
+    where r.series_id = p_series
+    union
+    select p_extra where p_extra is not null
+  ) roots
+$$;
+
 create function pool_private.respond_to_series_invitations(
   p_series_id uuid,
   p_family_id uuid,
@@ -387,6 +410,7 @@ create function pool_private.respond_to_series_invitations(
 language plpgsql security definer set search_path = '' as $$
 declare
   v_series public.ride_series;
+  v_roots uuid[];
   v_ride record;
   v_updated uuid[] := '{}';
   v_skipped integer := 0;
@@ -407,12 +431,16 @@ begin
     v_requested_count := cardinality(p_ride_ids);
   end if;
 
-  perform 1 from public.families where id = p_family_id for update;
+  v_roots := pool_private.series_ride_families(p_series_id, p_family_id);
+  perform 1 from public.families where id = any(v_roots) order by id for update;
   select * into v_series from public.ride_series where id = p_series_id;
   if not found then
     raise exception 'unavailable' using errcode = 'PT404';
   end if;
   perform 1 from public.circles where id = v_series.circle_id for update;
+  if v_roots is distinct from pool_private.series_ride_families(p_series_id, p_family_id) then
+    raise exception 'stale_handoff' using errcode = 'PT409';
+  end if;
 
   if not pool_private.member_of(p_family_id)
     or not pool_private.ride_family_active(v_series.circle_id, p_family_id) then
@@ -470,6 +498,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   v_actor uuid := pool_private.require_actor();
   v_series public.ride_series;
+  v_roots uuid[];
   v_ride record;
   v_cancelled integer := 0;
   v_skipped integer := 0;
@@ -478,12 +507,16 @@ begin
     raise exception 'validation' using errcode = 'PT400';
   end if;
 
-  perform 1 from public.families where id = p_family_id for update;
+  v_roots := pool_private.series_ride_families(p_series_id, p_family_id);
+  perform 1 from public.families where id = any(v_roots) order by id for update;
   select * into v_series from public.ride_series where id = p_series_id;
   if not found then
     raise exception 'unavailable' using errcode = 'PT404';
   end if;
   perform 1 from public.circles where id = v_series.circle_id for update;
+  if v_roots is distinct from pool_private.series_ride_families(p_series_id, p_family_id) then
+    raise exception 'stale_handoff' using errcode = 'PT409';
+  end if;
 
   if v_series.created_by <> v_actor or v_series.creator_family_id <> p_family_id
     or not pool_private.member_of(p_family_id)
@@ -569,6 +602,7 @@ $$;
 
 revoke all on function
   pool_private.can_read_series(uuid),
+  pool_private.series_ride_families(uuid, uuid),
   pool_private.create_ride_series(uuid, uuid, uuid, text, text, text, uuid[], uuid[], jsonb),
   pool_private.ride_series_for_ride(uuid),
   pool_private.ride_series_detail(uuid),
