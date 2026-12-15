@@ -482,6 +482,11 @@ export default function Schedule() {
           </View>
         }
       />
+      <View style={{ marginBottom: spacing.sm }}>
+        <Link className="text-link" href="/app/rides/series/new">
+          Repeating series or schedule import →
+        </Link>
+      </View>
       {schedule.error && schedule.data && (
         <UI.Box>
           <UI.Paragraph role="alert">

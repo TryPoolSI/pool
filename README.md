@@ -8,9 +8,11 @@ security and transactional commands.
 The web version retains the v3 sage/lime design, DM Sans/Manrope typography,
 desktop sidebar and multi-column layouts, phone navigation and focused dialogs.
 Adults can manage families/circles and manual invitations, register children and
-vehicles, plan rides, explicitly accept driving and consent for their own children,
-request driver replacements, and report pickup/arrival and guardian receipt per
-child. GPS, push notifications, recurrence and offline writes are not implemented.
+vehicles, plan single or recurring ride series (weekly schedules or `.ics`/CSV team
+imports) with batch family responses, explicitly accept driving and consent for
+their own children, request driver replacements, and report pickup/arrival and
+guardian receipt per child. GPS, push notifications, and offline writes are not
+implemented.
 
 Joined families can reuse a ride for the return trip or following week, review
 the prefilled plan, and collect fresh approvals for the new ride. Account → Ride

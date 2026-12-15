@@ -82,7 +82,7 @@ async function loadRideDetail({
   if (driving.error)
     throw new Error("Pool couldn’t load this ride’s driver. Try again.");
   const status = driving.data[0];
-  const [trip, handoffs, practice] = await Promise.all([
+  const [trip, handoffs, practice, seriesResult] = await Promise.all([
     client
       .from("ride_trips")
       .select("completed_at")
@@ -93,9 +93,14 @@ async function loadRideDetail({
       .select("status,recipient_id")
       .eq("ride_id", id),
     loadPracticeStatuses([id]),
+    client.rpc("ride_series_for_ride", { p_ride_id: id }),
   ]);
   if (trip.error || handoffs.error)
     throw new Error("Pool couldn’t load this ride. Try again.");
+  const seriesRef =
+    seriesResult.error && seriesResult.error.code === "PGRST202"
+      ? undefined
+      : seriesResult.data?.[0];
   const started = Boolean(trip.data);
   const completed = Boolean(trip.data?.completed_at);
   const meetingFacts = practiceRideFacts(practice);
@@ -360,6 +365,7 @@ async function loadRideDetail({
     model: {
       id,
       after: query.after_replacement,
+      seriesRef,
       contexts: offers.data.map((item) => item.family_id),
       offer,
       status,
@@ -516,6 +522,7 @@ const RideDetail = createScreen(
   ({
     id,
     after,
+    seriesRef,
     contexts,
     offer,
     status,
@@ -946,6 +953,14 @@ const RideDetail = createScreen(
           {rideWhen(offer.starts_at, offer.ends_at, offer.timezone)}
           {offer.direction === "return" ? " · Return" : ""}
         </PageHeading>
+        {seriesRef && (
+          <Link
+            className="text-link"
+            href={`/app/rides/series/${seriesRef.series_id}`}
+          >
+            Series: {seriesRef.title} →
+          </Link>
+        )}
         {replanChild && (
           <NextStep title="Choose a new meeting plan">
             <UI.Paragraph style={plain}>Pickup can start once every child has a meeting plan.</UI.Paragraph>
