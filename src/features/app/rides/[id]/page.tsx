@@ -218,7 +218,7 @@ async function loadRideDetail({
                     starts_at: status.starts_at,
                     ends_at: status.ends_at,
                     timezone: status.timezone,
-                    direction: "outbound",
+                    direction: status.direction,
                     pickup_summary: status.pickup_summary,
                     destination_summary: status.destination_summary,
                     cancelled_at: status.cancelled_at,
