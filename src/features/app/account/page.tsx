@@ -1,5 +1,5 @@
 import { useWindowDimensions } from "react-native";
-import { RIDE_PLANNING_PATH } from "@/lib/auth/paths";
+import { CALENDAR_SYNC_PATH, RIDE_PLANNING_PATH } from "@/lib/auth/paths";
 import * as UI from "@/ui/elements";
 import { CommandForm, Fields } from "@/ui/command-form";
 import Link from "@/ui/link";
@@ -72,6 +72,16 @@ export default function Account() {
         </UI.Paragraph>
         <Link className="text-link" href={RIDE_PLANNING_PATH}>
           Ride planning preferences
+        </Link>
+      </UI.Section>
+
+      <UI.Section style={cardStyle}>
+        <UI.Heading2>Calendar sync</UI.Heading2>
+        <UI.Paragraph style={{ marginTop: 0 }}>
+          Subscribe from Google, Apple, or Outlook using coarse, privacy-safe carpool summaries.
+        </UI.Paragraph>
+        <Link className="text-link" href={CALENDAR_SYNC_PATH}>
+          Calendar sync settings
         </Link>
       </UI.Section>
 

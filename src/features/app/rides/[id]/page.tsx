@@ -36,6 +36,7 @@ import {
 } from "../../driver-panel";
 import { ReplacementPanel } from "../../replacement-panel";
 import { loadActiveFamily } from "@/services/active-family";
+import { exportRideIcs } from "@/services/calendar-sync";
 
 const plain = { marginVertical: 0 } as const;
 const cardTitle = { marginBottom: 0 } as const;
@@ -205,6 +206,31 @@ async function loadRideDetail({
             <UI.Paragraph style={plain}>
               You’ll see the addresses and who’s riding once you’re the driver.
             </UI.Paragraph>
+          )}
+          {!status.cancelled_at && (
+            <View style={styles.actionRow}>
+              <UI.Button
+                className="secondary"
+                onPress={() =>
+                  void exportRideIcs({
+                    id,
+                    revision: status.ride_revision,
+                    starts_at: status.starts_at,
+                    ends_at: status.ends_at,
+                    timezone: status.timezone,
+                    direction: "outbound",
+                    pickup_summary: status.pickup_summary,
+                    destination_summary: status.destination_summary,
+                    cancelled_at: status.cancelled_at,
+                    family_status: "driving",
+                    is_driver: Boolean(status.is_current_driver),
+                    has_driver: status.coverage === "confirmed",
+                  })
+                }
+              >
+                Add to calendar (.ics)
+              </UI.Button>
+            </View>
           )}
         </UI.Section>,
       ),
@@ -826,6 +852,31 @@ const RideDetail = createScreen(
                 {rideReuseLabels[mode]}
               </Link>
             ))}
+          </View>
+        )}
+        {!cancelled && (
+          <View style={styles.actionRow}>
+            <UI.Button
+              className="secondary"
+              onPress={() =>
+                void exportRideIcs({
+                  id,
+                  revision: offer.revision,
+                  starts_at: offer.starts_at,
+                  ends_at: offer.ends_at,
+                  timezone: offer.timezone,
+                  direction: offer.direction,
+                  pickup_summary: offer.pickup_summary,
+                  destination_summary: offer.destination_summary,
+                  cancelled_at: offer.cancelled_at,
+                  family_status: offer.status,
+                  is_driver: Boolean(status?.is_current_driver),
+                  has_driver: status?.coverage === "confirmed",
+                })
+              }
+            >
+              Add to calendar (.ics)
+            </UI.Button>
           </View>
         )}
       </UI.Section>
