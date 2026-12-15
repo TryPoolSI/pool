@@ -121,11 +121,29 @@ export function useRemovePushDevice() {
     mutationFn: async (deviceId: string) => {
       const client = createClient();
       const authorization = await accountAuthorization(client, key[1]);
+      const cached = queryClient.getQueryData<PushDevice[]>([
+        ...key,
+        "devices",
+      ]);
+      const removed = cached?.find((device) => device.id === deviceId);
       const { error } = await client
         .rpc("revoke_push_device", { p_device_id: deviceId })
         .setHeader("Authorization", authorization);
       if (error) {
         throw new Error("Pool couldn’t remove that device. Try again.");
+      }
+      if (removed) {
+        try {
+          const local = await getDevicePushState();
+          if (
+            local.status === "enabled" &&
+            local.tokenDigest === removed.token_digest
+          ) {
+            await unsubscribeCurrentDevice();
+          }
+        } catch {
+          // Server revocation already succeeded; reconciliation handles any mismatch.
+        }
       }
     },
     onSuccess: () => {

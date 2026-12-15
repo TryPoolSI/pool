@@ -33,6 +33,16 @@ function encodeKey(buffer: ArrayBuffer | null): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 export async function getDevicePushState(): Promise<DevicePushState> {
   if (!browserSupportsWebPush()) return { status: "unsupported" };
   if (Notification.permission === "denied") return { status: "denied" };
@@ -44,7 +54,8 @@ export async function getDevicePushState(): Promise<DevicePushState> {
     );
     const subscription = await registration?.pushManager.getSubscription();
     if (subscription?.endpoint && Notification.permission === "granted") {
-      return { status: "enabled", token: subscription.endpoint };
+      const tokenDigest = await sha256Hex(subscription.endpoint);
+      return { status: "enabled", token: subscription.endpoint, tokenDigest };
     }
   } catch {
     return { status: "unsupported" };
@@ -77,17 +88,18 @@ export async function subscribeCurrentDevice(): Promise<DeviceSubscriptionPayloa
   );
   await navigator.serviceWorker.ready;
 
-  let subscription = await registration.pushManager.getSubscription();
-  if (!subscription) {
-    const keyBytes = urlBase64ToUint8Array(publicKey);
-    subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: keyBytes.buffer.slice(
-        keyBytes.byteOffset,
-        keyBytes.byteOffset + keyBytes.byteLength,
-      ) as ArrayBuffer,
-    });
+  const existing = await registration.pushManager.getSubscription();
+  if (existing) {
+    await existing.unsubscribe().catch(() => {});
   }
+  const keyBytes = urlBase64ToUint8Array(publicKey);
+  const subscription = await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: keyBytes.buffer.slice(
+      keyBytes.byteOffset,
+      keyBytes.byteOffset + keyBytes.byteLength,
+    ) as ArrayBuffer,
+  });
 
   const webP256dh = encodeKey(subscription.getKey("p256dh"));
   const webAuth = encodeKey(subscription.getKey("auth"));

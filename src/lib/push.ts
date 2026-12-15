@@ -14,13 +14,14 @@ export type PushDevice = {
   platform: PushPlatform;
   transport: PushTransport;
   device_label: string;
+  token_digest: string;
   created_at: string;
   updated_at: string;
   last_delivered_at: string | null;
 };
 
 export type DevicePushState =
-  | { status: "enabled"; token: string }
+  | { status: "enabled"; token: string; tokenDigest: string }
   | { status: "available" }
   | { status: "denied" }
   | { status: "unsupported" }
@@ -58,6 +59,7 @@ export function parsePushDevice(value: unknown): PushDevice {
     platform,
     transport,
     device_label: notificationText(row.device_label),
+    token_digest: notificationText(row.token_digest),
     created_at: notificationTime(row.created_at),
     updated_at: notificationTime(row.updated_at),
     last_delivered_at:
@@ -65,6 +67,19 @@ export function parsePushDevice(value: unknown): PushDevice {
         ? null
         : notificationTime(row.last_delivered_at),
   };
+}
+
+export function reconcileDevicePushState(
+  localState: DevicePushState | undefined,
+  devices: PushDevice[] | undefined,
+): DevicePushState | undefined {
+  if (!localState) return undefined;
+  if (localState.status !== "enabled") return localState;
+  if (!devices) return undefined;
+  const registered = devices.some(
+    (device) => device.token_digest === localState.tokenDigest,
+  );
+  return registered ? localState : { status: "available" };
 }
 
 export function parsePushDevices(value: unknown): PushDevice[] {

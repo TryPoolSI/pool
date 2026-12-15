@@ -90,6 +90,7 @@ language sql immutable set search_path = '' as $$
     'platform', p_row.platform,
     'transport', p_row.transport,
     'device_label', p_row.device_label,
+    'token_digest', encode(p_row.token_digest, 'hex'),
     'created_at', p_row.created_at,
     'updated_at', p_row.updated_at,
     'last_delivered_at', p_row.last_delivered_at

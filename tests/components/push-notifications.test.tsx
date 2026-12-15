@@ -62,6 +62,7 @@ const deviceA = {
   platform: "web",
   transport: "web_push",
   device_label: "Safari on Mac",
+  token_digest: "a".repeat(64),
   created_at: "2026-12-14T10:00:00Z",
   updated_at: "2026-12-14T10:00:00Z",
   last_delivered_at: null,
@@ -116,13 +117,16 @@ test("allows enabling push on this device, listing registered devices, and remov
     if (name === "register_push_device") {
       expect(args.p_device_label).toBe("Safari on Mac");
       devices = [deviceA];
-      state = { status: "enabled", token: "https://push.example/sub/1" };
+      state = {
+        status: "enabled",
+        token: "https://fcm.googleapis.com/fcm/send/1",
+        tokenDigest: deviceA.token_digest,
+      };
       return Promise.resolve({ data: deviceA, error: null });
     }
     if (name === "revoke_push_device") {
       expect(args.p_device_id).toBe(deviceA.id);
       devices = [];
-      state = { status: "available" };
       return Promise.resolve({ data: { revoked: 1 }, error: null });
     }
     throw new Error(`Unexpected RPC: ${name}`);
@@ -148,6 +152,68 @@ test("allows enabling push on this device, listing registered devices, and remov
   );
   expect(await screen.findByText("Removed Safari on Mac.")).toBeTruthy();
   await waitFor(() => expect(screen.queryByText("Safari on Mac")).toBeNull());
+  expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
+  // Even if the local browser subscription remains intact, removing the server
+  // row must drop the enabled state and offer the enable button again.
+  expect(
+    await screen.findByRole("button", { name: "Turn on push on this device" }),
+  ).toBeTruthy();
+  expect(screen.queryByText("Push alerts are on for this device.")).toBeNull();
+});
+
+test("reconciles an orphaned browser subscription with server registrations and lets the user re-enable", async () => {
+  let devices: (typeof deviceA)[] = [];
+  mockGetState.mockResolvedValue({
+    status: "enabled",
+    token: "https://fcm.googleapis.com/fcm/send/stale",
+    tokenDigest: "b".repeat(64),
+  });
+  mockSubscribe.mockResolvedValue({
+    platform: "web",
+    transport: "web_push",
+    deviceLabel: "Safari on Mac",
+    webEndpoint: "https://fcm.googleapis.com/fcm/send/fresh",
+    webP256dh: "p256dh",
+    webAuth: "auth",
+  });
+  mockRpc.mockImplementation((name: string) => {
+    if (name === "notification_preferences") {
+      return {
+        abortSignal: async () => ({
+          data: { version: 0, settings: defaults, defaults },
+          error: null,
+        }),
+      };
+    }
+    if (name === "push_devices") {
+      return {
+        abortSignal: async () => ({ data: devices, error: null }),
+      };
+    }
+    if (name === "register_push_device") {
+      devices = [deviceA];
+      mockGetState.mockResolvedValue({
+        status: "enabled",
+        token: "https://fcm.googleapis.com/fcm/send/fresh",
+        tokenDigest: deviceA.token_digest,
+      });
+      return Promise.resolve({ data: deviceA, error: null });
+    }
+    throw new Error(`Unexpected RPC: ${name}`);
+  });
+
+  await render(provider(<NotificationSettingsPage />));
+
+  // Browser has a local subscription, but the server has no matching active row.
+  const enableButton = await screen.findByRole("button", {
+    name: "Turn on push on this device",
+  });
+  expect(screen.queryByText("Push alerts are on for this device.")).toBeNull();
+
+  await fireEvent.press(enableButton);
+  expect(
+    await screen.findByText("Push alerts are on for this device."),
+  ).toBeTruthy();
 });
 
 test("displays calm guidance when browser notifications are denied or unconfigured", async () => {

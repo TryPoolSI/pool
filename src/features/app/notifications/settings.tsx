@@ -8,6 +8,7 @@ import {
   type NotificationMode,
   type Topic,
 } from "@/lib/notifications";
+import { reconcileDevicePushState } from "@/lib/push";
 import {
   useNotificationPreferences,
   useSaveNotificationPreferences,
@@ -75,6 +76,10 @@ function PushDevicesSection() {
   const removeDevice = useRemovePushDevice();
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const effectiveDeviceState = reconcileDevicePushState(
+    deviceState.data,
+    devices.data,
+  );
   const busy =
     enablePush.isPending || disablePush.isPending || removeDevice.isPending;
 
@@ -90,7 +95,7 @@ function PushDevicesSection() {
         Push alerts follow your On topics below. Quiet and Off topics stay
         inside Pool. Alerts never include child names or exact addresses.
       </UI.Paragraph>
-      {deviceState.data?.status === "available" && (
+      {effectiveDeviceState?.status === "available" && (
         <UI.Button
           className="secondary"
           disabled={busy}
@@ -117,7 +122,7 @@ function PushDevicesSection() {
             : "Turn on push on this device"}
         </UI.Button>
       )}
-      {deviceState.data?.status === "enabled" && (
+      {effectiveDeviceState?.status === "enabled" && (
         <UI.Box style={{ gap: spacing.xs }}>
           <UI.Small style={{ color: colors.blue }}>
             Push alerts are on for this device.
@@ -147,24 +152,24 @@ function PushDevicesSection() {
           </UI.Button>
         </UI.Box>
       )}
-      {deviceState.data?.status === "denied" && (
+      {effectiveDeviceState?.status === "denied" && (
         <UI.Small>
           Notifications are blocked for Pool in your browser settings. Allow
           notifications there, then reload this page to turn them on.
         </UI.Small>
       )}
-      {deviceState.data?.status === "not-configured" && (
+      {effectiveDeviceState?.status === "not-configured" && (
         <UI.Small>
           Web push alerts aren’t configured for this Pool site yet.
         </UI.Small>
       )}
-      {deviceState.data?.status === "unsupported" && (
+      {effectiveDeviceState?.status === "unsupported" && (
         <UI.Small>
           Push alerts aren’t supported in this browser. You’ll still see
           everything in Notifications.
         </UI.Small>
       )}
-      {deviceState.data?.status === "native-build-required" && (
+      {effectiveDeviceState?.status === "native-build-required" && (
         <UI.Small>
           Push alerts on iPhone require a signed TestFlight or App Store build.
         </UI.Small>

@@ -134,6 +134,7 @@ export async function pushPermissionTests(status, sql) {
     p_web_auth: "auth_secret_a",
   });
   assert.equal(regWeb.platform, "web");
+  assert.match(regWeb.token_digest, /^[0-9a-f]{64}$/);
   assert.equal("web_endpoint" in regWeb, false);
   assert.equal("web_p256dh" in regWeb, false);
   assert.equal("web_auth" in regWeb, false);
