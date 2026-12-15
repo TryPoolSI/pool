@@ -2,10 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { DrivingBalanceCard } from "@/features/app/driving-balance-card";
-import { OpenDrivesForm } from "@/features/app/open-drives-sheet";
+import { OpenDrivesForm, OpenDrivesSheet } from "@/features/app/open-drives-sheet";
 import {
   claimOpenDrivesAction,
   loadCircleDrivingBalance,
+  loadOpenDrives,
 } from "@/services/driving-balance";
 
 const mockToastShow = jest.fn();
@@ -305,4 +306,93 @@ test("OpenDrivesForm caps initial and select-all batches at 100 rides", async ()
 
   await fireEvent.press(screen.getByRole("button", { name: "Select first 100" }));
   expect(screen.getByRole("button", { name: "Confirm 100 drives" })).not.toBeDisabled();
+});
+
+test("OpenDrivesSheet keeps dialog and skipped results mounted after candidates reload empty", async () => {
+  const ride1 = "11111111-1111-4111-8111-111111111111";
+  const ride2 = "22222222-2222-4222-8222-222222222222";
+  const carId = "33333333-3333-4333-8333-333333333333";
+  const safeAreaMetrics = {
+    frame: { x: 0, y: 0, width: 390, height: 844 },
+    insets: { top: 0, left: 0, right: 0, bottom: 0 },
+  };
+
+  jest
+    .mocked(loadOpenDrives)
+    .mockResolvedValueOnce({
+      candidates: [
+        {
+          ride_id: ride1,
+          ride_revision: 1,
+          circle_id: "c1",
+          pickup_summary: "Oak St",
+          destination_summary: "Soccer Field",
+          direction: "outbound",
+          starts_at: "2028-09-01T15:00:00Z",
+          ends_at: "2028-09-01T16:00:00Z",
+          timezone: "UTC",
+          rider_count: 2,
+          booster_count: 0,
+          child_seat_count: 0,
+        },
+        {
+          ride_id: ride2,
+          ride_revision: 1,
+          circle_id: "c1",
+          pickup_summary: "Pine St",
+          destination_summary: "Swim Club",
+          direction: "outbound",
+          starts_at: "2028-09-01T15:00:00Z",
+          ends_at: "2028-09-01T16:00:00Z",
+          timezone: "UTC",
+          rider_count: 2,
+          booster_count: 0,
+          child_seat_count: 0,
+        },
+      ],
+      cars: [{ id: carId, label: "Family Van", passenger_seats: 5, version: 1 }],
+    })
+    .mockResolvedValue({ candidates: [], cars: [] });
+
+  jest.mocked(claimOpenDrivesAction).mockImplementation(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["account"] });
+    return {
+      results: [
+        { ride_id: ride1, status: "claimed", reason: null, proposal_id: "p1" },
+        {
+          ride_id: ride2,
+          status: "skipped",
+          reason: "driver_unavailable",
+          proposal_id: null,
+        },
+      ],
+    };
+  });
+
+  await render(
+    <SafeAreaProvider initialMetrics={safeAreaMetrics}>
+      <QueryClientProvider client={queryClient}>
+        <OpenDrivesSheet circleId="c1" />
+      </QueryClientProvider>
+    </SafeAreaProvider>,
+  );
+
+  const trigger = await screen.findByRole("button", { name: "Open drives (2)" });
+  await fireEvent.press(trigger);
+
+  await fireEvent.press(screen.getByRole("button", { name: "Confirm 2 drives" }));
+
+  // Even after the open-drives query reloads empty, the dialog stays open
+  // showing the inline skipped explanation until the user closes it.
+  await waitFor(() =>
+    expect(screen.getByText("You’re driving 1 ride. 1 was skipped.")).toBeTruthy(),
+  );
+  expect(
+    screen.getByText(/Pine St to Swim Club: Overlaps another ride you’re driving/),
+  ).toBeTruthy();
+
+  await fireEvent.press(screen.getByRole("button", { name: "Close Open drives" }));
+  await waitFor(() =>
+    expect(screen.queryByText("You’re driving 1 ride. 1 was skipped.")).toBeNull(),
+  );
 });

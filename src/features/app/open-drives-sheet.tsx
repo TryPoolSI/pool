@@ -65,19 +65,69 @@ export function OpenDrivesSheet({
     retry: false,
   });
 
+  const [open, setOpen] = useState(false);
+  const [sessionVersion, setSessionVersion] = useState(0);
+  const [snapshot, setSnapshot] = useState<{
+    candidates: OpenDriveCandidate[];
+    cars: OfferCar[];
+  } | null>(null);
+
   const candidates = openDrives.data?.candidates ?? [];
   const cars = openDrives.data?.cars ?? [];
-  if (!candidates.length || !cars.length) return null;
+  const hasTrigger = candidates.length > 0 && cars.length > 0;
+  if (!open && !hasTrigger) return null;
+
+  const dialogCandidates = snapshot?.candidates ?? candidates;
+  const dialogCars = snapshot?.cars ?? cars;
+
+  function handleClose() {
+    setOpen(false);
+    setSnapshot(null);
+  }
 
   return (
-    <ActionDialog
-      title="Open drives"
-      triggerLabel={`Open drives (${candidates.length})`}
-      tone={tone}
-      resetOnOpen
-    >
-      <OpenDrivesForm candidates={candidates} cars={cars} />
-    </ActionDialog>
+    <>
+      {hasTrigger && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Open drives (${candidates.length})`}
+          aria-expanded={open}
+          accessibilityState={{ expanded: open }}
+          onPress={() => {
+            setSnapshot({ candidates, cars });
+            setSessionVersion((version) => version + 1);
+            setOpen(true);
+          }}
+          style={({ pressed }) => [
+            styles.button,
+            tone === "primary" ? styles.primary : undefined,
+            tone === "quiet" ? styles.quiet : undefined,
+            pressed ? styles.pressed : undefined,
+          ]}
+        >
+          <UI.Inline
+            style={[
+              styles.buttonText,
+              tone === "primary" ? styles.primaryText : undefined,
+              tone === "quiet" ? styles.quietText : undefined,
+            ]}
+          >
+            {`Open drives (${candidates.length})`}
+          </UI.Inline>
+        </Pressable>
+      )}
+      <ActionDialog
+        title="Open drives"
+        controlledOpen={open}
+        onClose={handleClose}
+      >
+        <OpenDrivesForm
+          key={sessionVersion}
+          candidates={dialogCandidates}
+          cars={dialogCars}
+        />
+      </ActionDialog>
+    </>
   );
 }
 
@@ -106,7 +156,10 @@ export function OpenDrivesForm({
   >(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [results, setResults] = useState<ClaimOpenDriveResult[] | null>(null);
+  const [results, setResults] = useState<{
+    rows: ClaimOpenDriveResult[];
+    rides: Map<string, OpenDriveCandidate>;
+  } | null>(null);
 
   if (!car) return null;
 
@@ -166,6 +219,9 @@ export function OpenDrivesForm({
       setError("Confirm the boosters or child seats needed before signing up.");
       return;
     }
+    const submittedRides = new Map(
+      selectedRides.map((ride) => [ride.ride_id, ride]),
+    );
     setSubmitting(true);
     setError(null);
     setResults(null);
@@ -196,7 +252,7 @@ export function OpenDrivesForm({
             : `You’re driving ${summary.claimedCount} rides`,
         );
       }
-      setResults(rows);
+      setResults({ rows, rides: submittedRides });
     } finally {
       setSubmitting(false);
     }
@@ -421,11 +477,12 @@ export function OpenDrivesForm({
             gap: spacing.xs,
           }}
         >
-          <UI.Strong>{summarizeBatchClaim(results).headline}</UI.Strong>
-          {results
+          <UI.Strong>{summarizeBatchClaim(results.rows).headline}</UI.Strong>
+          {results.rows
             .filter((row) => row.status === "skipped")
             .map((row) => {
-              const ride = candidateById.get(row.ride_id);
+              const ride =
+                results.rides.get(row.ride_id) ?? candidateById.get(row.ride_id);
               const label = ride
                 ? `${rideWhen(ride.starts_at, ride.ends_at, ride.timezone)} · ${ride.pickup_summary} to ${ride.destination_summary}`
                 : row.ride_id;
