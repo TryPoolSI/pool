@@ -168,6 +168,16 @@ test("one inbox follows invitation and ride decisions across two accounts", asyn
     ).toBeVisible();
     await expect(
       driver.page
+        .getByRole("radiogroup", { name: "When I’m driving" })
+        .getByRole("radio", { name: "30 min" }),
+    ).toBeChecked();
+    await expect(
+      driver.page
+        .getByRole("radiogroup", { name: "When my family is riding" })
+        .getByRole("radio", { name: "Off" }),
+    ).toBeChecked();
+    await expect(
+      driver.page
         .getByRole("radiogroup", { name: "Ride cancellations" })
         .getByRole("radio", { name: "On" }),
     ).toBeChecked();
@@ -176,6 +186,13 @@ test("one inbox follows invitation and ride decisions across two accounts", asyn
       forcedColors: "active",
       reducedMotion: "reduce",
     });
+    const familyReminder = driver.page.getByRole("radiogroup", {
+      name: "When my family is riding",
+    });
+    await familyReminder.getByRole("radio", { name: "15 min" }).click();
+    await expect(
+      familyReminder.getByRole("radio", { name: "15 min" }),
+    ).toBeChecked();
     const cancellations = driver.page.getByRole("radiogroup", {
       name: "Ride cancellations",
     });
@@ -225,6 +242,11 @@ test("one inbox follows invitation and ride decisions across two accounts", asyn
       other
         .getByRole("radiogroup", { name: "Ride cancellations" })
         .getByRole("radio", { name: "Quiet" }),
+    ).toBeChecked();
+    await expect(
+      other
+        .getByRole("radiogroup", { name: "When my family is riding" })
+        .getByRole("radio", { name: "15 min" }),
     ).toBeChecked();
 
     const [current] = await rpc(owner.page, "ride_offer", { p_id: ride });

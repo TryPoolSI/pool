@@ -111,7 +111,11 @@ export async function notificationPermissionTests(status, sql) {
     ["pending_account_invitations_page", {}],
   ])
     await denied(anon, name, args);
-  for (const table of ["notification_reads", "notification_deliveries"])
+  for (const table of [
+    "notification_reads",
+    "notification_deliveries",
+    "ride_reminder_dispatches",
+  ])
     assert.equal(
       sql(
         `select has_table_privilege('authenticated','pool_private.${table}','select')`,
@@ -124,6 +128,40 @@ export async function notificationPermissionTests(status, sql) {
     ),
     "f",
   );
+  for (const role of ["anon", "authenticated"]) {
+    for (const fn of [
+      "ride_reminders_due(timestamptz,integer)",
+      "ride_reminder_delivered(uuid,uuid,text,timestamptz)",
+      "ride_reminder_release(uuid,uuid,text)",
+    ]) {
+      assert.equal(
+        sql(
+          `select has_function_privilege('${role}','pool_private.${fn}','execute')`,
+        ),
+        "f",
+      );
+      assert.equal(
+        sql(
+          `select has_function_privilege('${role}','public.${fn}','execute')`,
+        ),
+        "f",
+      );
+    }
+  }
+  for (const fn of [
+    "ride_reminders_due(timestamptz,integer)",
+    "ride_reminder_delivered(uuid,uuid,text,timestamptz)",
+    "ride_reminder_release(uuid,uuid,text)",
+  ]) {
+    assert.equal(
+      sql(
+        `select has_function_privilege('service_role','public.${fn}','execute')`,
+      ),
+      "t",
+    );
+  }
+  await denied(anon, "ride_reminders_due", {});
+  await denied(a.db, "ride_reminders_due", {});
 
   const prefs = await rpc(b.db, "notification_preferences");
   assert.equal(prefs.version, 0);
@@ -142,6 +180,8 @@ export async function notificationPermissionTests(status, sql) {
     membership: "on",
   });
   assert.deepEqual(prefs.settings, prefs.defaults);
+  assert.deepEqual(prefs.reminder_defaults, { driver: "30m", family: "off" });
+  assert.deepEqual(prefs.reminders, { driver: "30m", family: "off" });
   assert.deepEqual(await rpc(out.db, "notification_summary"), {
     action_count: 0,
     invitation_count: 0,
@@ -738,15 +778,36 @@ export async function notificationPermissionTests(status, sql) {
   );
   assert.deepEqual(await updates(candidate, cancelled), []);
 
-  const save = (person, settings, version) =>
+  const save = (person, settings, version, reminders) =>
     rpc(person.db, "save_notification_preferences", {
       p_settings: settings,
       p_version: version,
+      ...(reminders ? { p_reminders: reminders } : {}),
     });
   await denied(
     b.db,
     "save_notification_preferences",
     { p_version: 0, p_settings: { ...prefs.settings, coverage: "maybe" } },
+    "PT400",
+  );
+  await denied(
+    b.db,
+    "save_notification_preferences",
+    {
+      p_version: 0,
+      p_settings: prefs.settings,
+      p_reminders: { driver: "45m", family: "off" },
+    },
+    "PT400",
+  );
+  await denied(
+    b.db,
+    "save_notification_preferences",
+    {
+      p_version: 0,
+      p_settings: prefs.settings,
+      p_reminders: { driver: "30m" },
+    },
     "PT400",
   );
   const saveResults = await Promise.all([
@@ -757,9 +818,17 @@ export async function notificationPermissionTests(status, sql) {
     false,
     true,
   ]);
-  const saveAgain = await save(b, { ...prefs.settings, coverage: "quiet" }, 1);
+  const saveAgain = await save(
+    b,
+    { ...prefs.settings, coverage: "quiet" },
+    1,
+    { driver: "15m", family: "30m" },
+  );
   assert.equal(saveAgain.conflict, false);
   assert.equal(saveAgain.version, 2);
+  assert.deepEqual(saveAgain.reminders, { driver: "15m", family: "30m" });
+  const reloadedPrefs = await rpc(b.db, "notification_preferences");
+  assert.deepEqual(reloadedPrefs.reminders, { driver: "15m", family: "30m" });
   assert.deepEqual(
     Object.keys(
       JSON.parse(
@@ -816,7 +885,117 @@ export async function notificationPermissionTests(status, sql) {
     "0",
   );
 
+  // Pre-ride reminder claiming: default on (30m) for confirmed drivers, opt-in
+  // for joined families, idempotent deduplication, and skipping cancelled/unjoined rides.
+  const { createClient } = await import("@supabase/supabase-js");
+  const serviceClient = createClient(status.API_URL, status.SERVICE_ROLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  // Opt guardian g (joined on activeRide via b's family) and a (joined) into family reminders,
+  // while leaving b at 30m (saved above). Also create a fresh confirmed ride starting in 25m
+  // and a cancelled ride starting in 25m, plus an unjoined invited family.
+  const reminderRide = await confirmed();
+  const cancelledReminderRide = await confirmed();
+  await rpc(a.db, "cancel_ride", {
+    p_ride_id: cancelledReminderRide.ride,
+    p_family_id: a.family,
+    p_revision: cancelledReminderRide.revision,
+  });
+  const unjoinedRide = await planned({ invited: [b.family] });
+  const reminderStartsAt = sql(
+    `select starts_at from public.rides where id='${reminderRide.ride}'`,
+  );
+  const reminderNow = new Date(
+    Date.parse(reminderStartsAt) - 25 * 60_000,
+  ).toISOString();
+  const claimedFirst = await rpc(serviceClient, "ride_reminders_due", {
+    p_now: reminderNow,
+  });
+  const forReminderRide = claimedFirst.filter(
+    (row) => row.ride_id === reminderRide.ride,
+  );
+  // Confirmed driver d gets default 30m reminder; b opted in at 30m and joined reminderRide;
+  // a has default family='off' so a is not claimed.
+  assert.deepEqual(
+    forReminderRide
+      .map((row) => [row.user_id, row.reminder_kind, row.lead_minutes])
+      .sort(),
+    [
+      [b.id, "family_pre_ride", 30],
+      [d.id, "driver_pre_ride", 30],
+    ].sort(),
+  );
+  // Coarse privacy-safe fields only (no exact street addresses).
+  for (const row of forReminderRide) {
+    assert.ok(row.pickup_summary);
+    assert.ok(row.destination_summary);
+    assert.equal("pickup" in row, false);
+    assert.equal("destination" in row, false);
+  }
+  // Cancelled and unjoined rides are skipped.
+  assert.equal(
+    claimedFirst.some((row) => row.ride_id === cancelledReminderRide.ride),
+    false,
+  );
+  assert.equal(
+    claimedFirst.some(
+      (row) => row.ride_id === unjoinedRide.ride && row.user_id === b.id,
+    ),
+    false,
+  );
+  // Active lease prevents duplicate claims at the same timestamp.
+  const claimedWhileLeased = await rpc(serviceClient, "ride_reminders_due", {
+    p_now: reminderNow,
+  });
+  assert.equal(
+    claimedWhileLeased.some((row) => row.ride_id === reminderRide.ride),
+    false,
+  );
+  // Releasing a failed delivery makes it eligible for immediate retry.
+  assert.equal(
+    await rpc(serviceClient, "ride_reminder_release", {
+      p_ride_id: reminderRide.ride,
+      p_user_id: d.id,
+      p_reminder_kind: "driver_pre_ride",
+    }),
+    true,
+  );
+  const reclaimedAfterRelease = await rpc(serviceClient, "ride_reminders_due", {
+    p_now: reminderNow,
+  });
+  assert.deepEqual(
+    reclaimedAfterRelease
+      .filter((row) => row.ride_id === reminderRide.ride)
+      .map((row) => [row.user_id, row.reminder_kind]),
+    [[d.id, "driver_pre_ride"]],
+  );
+  // Acknowledging delivery prevents future retries even after the lease expires.
+  for (const row of forReminderRide) {
+    assert.equal(
+      await rpc(serviceClient, "ride_reminder_delivered", {
+        p_ride_id: row.ride_id,
+        p_user_id: row.user_id,
+        p_reminder_kind: row.reminder_kind,
+        p_delivered_at: reminderNow,
+      }),
+      true,
+    );
+  }
+  const afterLeaseExpiry = new Date(
+    Date.parse(reminderNow) + 5 * 60_000,
+  ).toISOString();
+  const claimedAfterAck = await rpc(serviceClient, "ride_reminders_due", {
+    p_now: afterLeaseExpiry,
+  });
+  assert.equal(
+    claimedAfterAck.some((row) => row.ride_id === reminderRide.ride),
+    false,
+  );
+  assert.ok(
+    sql("select command from cron.job where jobname='pool-ride-reminder-pruning'"),
+  );
+
   console.log(
-    "Notifications real sessions passed: actor scope, upgrade defaults, live responsibilities, Home, coarse releases, invitations beyond 100, keyset, reads, expiry and concurrent settings.",
+    "Notifications real sessions passed: actor scope, upgrade defaults, live responsibilities, Home, coarse releases, invitations beyond 100, keyset, reads, expiry, concurrent settings and pre-ride reminders.",
   );
 }

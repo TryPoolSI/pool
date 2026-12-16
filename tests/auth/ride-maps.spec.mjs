@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { AxeBuilder } from "@axe-core/playwright";
 import { Buffer } from "node:buffer";
 import { join } from "node:path";
 import { account, family, session } from "./helpers.mjs";
@@ -263,6 +264,71 @@ test("the ride map is opt-in, offers a keyless view, and expires driver location
     await expect(image).toHaveCount(0);
     await expect(eta).toHaveCount(0);
     await expect(driverPin).toHaveCount(0);
+  } finally {
+    await Promise.all([guardian.context.close(), driver.context.close()]);
+  }
+});
+
+test("Where card offers one-tap Open in Maps only when exact ride_locations are visible and meets WCAG 2.1 AA", async ({
+  browser,
+}) => {
+  const [guardian, driver] = await Promise.all([
+    account(browser, "maps-handoff-guardian"),
+    account(browser, "maps-handoff-driver"),
+  ]);
+  try {
+    const fixture = await rideFixture(guardian, driver);
+    const expectedHref =
+      "https://www.google.com/maps/dir/?api=1&origin=Private+map+pickup&destination=Private+map+drop-off&travelmode=driving";
+
+    // Before accepting, the unconfirmed outside driver must not see exact addresses or Open in Maps.
+    await driver.page.goto(fixture.url);
+    await expect(
+      driver.page.getByText("Map test pickup", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      driver.page.getByRole("link", { name: "Open in Maps" }),
+    ).toHaveCount(0);
+    await expect(driver.page.locator("body")).not.toContainText(
+      "Private map pickup",
+    );
+    await expect(driver.page.locator("body")).not.toContainText(
+      "Private map drop-off",
+    );
+
+    // Joined family sees exact ride_locations and one-tap Open in Maps inside Where.
+    await guardian.page.goto(fixture.url);
+    const guardianMapsLink = guardian.page.getByRole("link", {
+      name: "Open in Maps",
+    });
+    await expect(guardianMapsLink).toBeVisible();
+    await expect(guardianMapsLink).toHaveAttribute("href", expectedHref);
+    await expect(guardianMapsLink).toHaveAttribute("target", "_blank");
+    await expect(guardianMapsLink).toHaveAttribute("rel", "noopener noreferrer");
+
+    const guardianAxe = await new AxeBuilder({ page: guardian.page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(guardianAxe.violations.map(({ id }) => id)).toEqual([]);
+
+    // Once the driver confirms, the driver also sees exact addresses and Open in Maps.
+    await rpc(driver.page, "accept_driver_proposal", {
+      p_id: fixture.proposal,
+      p_revision: 2,
+      p_available_seats: 3,
+      p_restraints: true,
+    });
+    await driver.page.reload();
+    const driverMapsLink = driver.page.getByRole("link", {
+      name: "Open in Maps",
+    });
+    await expect(driverMapsLink).toBeVisible();
+    await expect(driverMapsLink).toHaveAttribute("href", expectedHref);
+
+    const driverAxe = await new AxeBuilder({ page: driver.page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(driverAxe.violations.map(({ id }) => id)).toEqual([]);
   } finally {
     await Promise.all([guardian.context.close(), driver.context.close()]);
   }

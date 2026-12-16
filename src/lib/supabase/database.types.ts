@@ -1150,6 +1150,17 @@ isOneToOne: false
               "can_cancel": boolean,"cancelled_at": string,"circle_id": string,"destination_summary": string,"direction": string,"ends_at": string,"family_id": string,"id": string,"pickup_summary": string,"revision": number,"starts_at": string,"status": string,"timezone": string
             }[]
                            },
+"ride_reminder_delivered":
+{ Args: { "p_delivered_at"?: string,"p_reminder_kind": string,"p_ride_id": string,"p_user_id": string }; Returns: boolean
+                           },
+"ride_reminder_release":
+{ Args: { "p_reminder_kind": string,"p_ride_id": string,"p_user_id": string }; Returns: boolean
+                           },
+"ride_reminders_due":
+{ Args: { "p_limit"?: number,"p_now"?: string }; Returns: {
+              "claimed_at": string,"destination_summary": string,"lead_minutes": number,"pickup_summary": string,"reminder_kind": string,"ride_id": string,"starts_at": string,"timezone": string,"user_id": string
+            }[]
+                           },
 "ride_series_detail":
 { Args: { "p_series_id": string }; Returns: Json
                            },
@@ -1178,7 +1189,7 @@ isOneToOne: false
             }[]
                            },
 "save_notification_preferences":
-{ Args: { "p_settings": Json,"p_version": number }; Returns: Json
+{ Args: { "p_reminders"?: Json,"p_settings": Json,"p_version": number }; Returns: Json
                            },
 "save_own_child":
 { Args: { "p_display_name": string,"p_family_id": string,"p_id": string,"p_revision": number,"p_seat_requirement": string }; Returns: string

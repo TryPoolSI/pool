@@ -563,21 +563,27 @@ try {
                       ? ["tests/auth/replacements.spec.mjs"]
                       : process.argv.includes("--handoffs-only")
                         ? ["tests/auth/handoffs.spec.mjs", "tests/auth/practice-handoffs.spec.mjs"]
-                        : process.argv.includes("--ride-maps-only")
-                          ? ["tests/auth/ride-maps.spec.mjs"]
-                          : process.argv.includes("--driving-balance-only")
-                            ? ["tests/auth/driving-balance.spec.mjs"]
-                            : process.argv.includes("--ride-checkins-only")
-                              ? ["tests/auth/ride-checkins.spec.mjs"]
-                              : process.argv.includes("--ride-stops-only")
-                                ? ["tests/auth/ride-stops.spec.mjs"]
-                                : process.argv.includes("--calendar-only")
-                                  ? ["tests/auth/calendar-sync.spec.mjs"]
-                                  : process.argv.includes("--series-only")
-                                    ? ["tests/auth/ride-series.spec.mjs"]
-                                    : process.argv.includes("--notifications-only")
-                                      ? ["tests/auth/notifications.spec.mjs"]
-                                      : process.argv.includes("--presentation-only")
+                        : process.argv.includes("--ride-maps-only") &&
+                            process.argv.includes("--notifications-only")
+                          ? [
+                              "tests/auth/ride-maps.spec.mjs",
+                              "tests/auth/notifications.spec.mjs",
+                            ]
+                          : process.argv.includes("--ride-maps-only")
+                            ? ["tests/auth/ride-maps.spec.mjs"]
+                            : process.argv.includes("--driving-balance-only")
+                              ? ["tests/auth/driving-balance.spec.mjs"]
+                              : process.argv.includes("--ride-checkins-only")
+                                ? ["tests/auth/ride-checkins.spec.mjs"]
+                                : process.argv.includes("--ride-stops-only")
+                                  ? ["tests/auth/ride-stops.spec.mjs"]
+                                  : process.argv.includes("--calendar-only")
+                                    ? ["tests/auth/calendar-sync.spec.mjs"]
+                                    : process.argv.includes("--series-only")
+                                      ? ["tests/auth/ride-series.spec.mjs"]
+                                      : process.argv.includes("--notifications-only")
+                                        ? ["tests/auth/notifications.spec.mjs"]
+                                        : process.argv.includes("--presentation-only")
                             ? ["tests/auth/presentation.spec.mjs"]
                             : process.argv.includes("--session-only")
                               ? [

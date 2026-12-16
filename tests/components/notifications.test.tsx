@@ -13,7 +13,9 @@ import NotificationSettingsPage from "@/features/app/notifications/settings";
 import {
   notificationBadge,
   parseSummary,
+  preRideReminderDefaults,
   type NotificationSettings,
+  type PreRideReminderSettings,
 } from "@/lib/notifications";
 import { queryClient } from "@/services/cache";
 
@@ -193,36 +195,74 @@ test("an inbox groups mixed responsibilities, retries exact reads, and scopes ca
 
 test("settings preserve edits across refresh and conflict and require a second save", async () => {
   const versions: number[] = [];
+  const savedReminders: (PreRideReminderSettings | undefined)[] = [];
   const latest = { ...defaults, driver_roster: "quiet" };
   mockRpc.mockImplementation(
     (
       name: string,
-      args: { p_version: number; p_settings: NotificationSettings },
+      args: {
+        p_version: number;
+        p_settings: NotificationSettings;
+        p_reminders?: PreRideReminderSettings;
+      },
     ) => {
       if (name === "notification_preferences")
         return {
           abortSignal: async () =>
-            result({ version: 0, settings: defaults, defaults }),
+            result({
+              version: 0,
+              settings: defaults,
+              defaults,
+              reminders: preRideReminderDefaults,
+              reminder_defaults: preRideReminderDefaults,
+            }),
         };
       if (name === "push_devices")
         return {
           abortSignal: async () => result([]),
         };
       versions.push(args.p_version);
+      savedReminders.push(args.p_reminders);
       return Promise.resolve(
         versions.length === 1
-          ? result({ version: 1, settings: latest, defaults, conflict: true })
+          ? result({
+              version: 1,
+              settings: latest,
+              defaults,
+              reminders: preRideReminderDefaults,
+              reminder_defaults: preRideReminderDefaults,
+              conflict: true,
+            })
           : result({
               version: 2,
               settings: args.p_settings,
               defaults,
+              reminders: args.p_reminders ?? preRideReminderDefaults,
+              reminder_defaults: preRideReminderDefaults,
               conflict: false,
             }),
       );
     },
   );
   await render(provider(<NotificationSettingsPage />));
-  const changes = within(await screen.findByTestId("field-cancellations"));
+  const driverReminder = within(
+    await screen.findByTestId("field-driver_reminder"),
+  );
+  const familyReminder = within(screen.getByTestId("field-family_reminder"));
+  expect(
+    driverReminder.getByRole("radio", { name: "When I’m driving, 30 min" }),
+  ).toBeChecked();
+  expect(
+    familyReminder.getByRole("radio", {
+      name: "When my family is riding, Off",
+    }),
+  ).toBeChecked();
+  await fireEvent.press(
+    familyReminder.getByRole("radio", {
+      name: "When my family is riding, 15 min",
+    }),
+  );
+  const changes = within(screen.getByTestId("field-cancellations"));
   expect(
     changes.getByRole("radio", { name: "Ride cancellations, On" }),
   ).toBeChecked();
@@ -242,6 +282,11 @@ test("settings preserve edits across refresh and conflict and require a second s
   expect(
     changes.getByRole("radio", { name: "Ride cancellations, Off" }),
   ).toBeChecked();
+  expect(
+    familyReminder.getByRole("radio", {
+      name: "When my family is riding, 15 min",
+    }),
+  ).toBeChecked();
   await fireEvent.press(screen.getByRole("button", { name: "Save" }));
   expect(
     await screen.findByText(/Your settings changed on another device/),
@@ -258,4 +303,5 @@ test("settings preserve edits across refresh and conflict and require a second s
   await fireEvent.press(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Notification settings saved.")).toBeTruthy();
   expect(versions).toEqual([0, 1]);
+  expect(savedReminders[1]).toEqual({ driver: "30m", family: "15m" });
 });

@@ -99,10 +99,22 @@ export type Topic = (typeof notificationGroups)[number]["topics"][number]["id"];
 export const modes = ["on", "quiet", "off"] as const;
 export type NotificationMode = (typeof modes)[number];
 export type NotificationSettings = Record<Topic, NotificationMode>;
+export const reminderLeads = ["off", "15m", "30m", "60m"] as const;
+export type ReminderLead = (typeof reminderLeads)[number];
+export type PreRideReminderSettings = {
+  driver: ReminderLead;
+  family: ReminderLead;
+};
+export const preRideReminderDefaults: PreRideReminderSettings = {
+  driver: "30m",
+  family: "off",
+};
 export type NotificationPreferences = {
   version: number;
   settings: NotificationSettings;
   defaults: NotificationSettings;
+  reminders: PreRideReminderSettings;
+  reminder_defaults: PreRideReminderSettings;
 };
 
 export const actionCopy = {
@@ -399,6 +411,10 @@ export function isNotificationMode(value: unknown): value is NotificationMode {
   return modes.some((mode) => mode === value);
 }
 
+export function isReminderLead(value: unknown): value is ReminderLead {
+  return reminderLeads.some((lead) => lead === value);
+}
+
 const topics = notificationGroups.flatMap((group) => [...group.topics]);
 function settings(value: unknown): NotificationSettings {
   const row = notificationRecord(value);
@@ -410,12 +426,28 @@ function settings(value: unknown): NotificationSettings {
   ) as NotificationSettings;
 }
 
+function reminderSettings(value: unknown): PreRideReminderSettings {
+  const row = notificationRecord(value);
+  const driver = row.driver;
+  const family = row.family;
+  if (!isReminderLead(driver) || !isReminderLead(family)) invalid();
+  return { driver, family };
+}
+
 export function parsePreferences(value: unknown) {
   const row = notificationRecord(value);
   return {
     version: number(row.version),
     settings: settings(row.settings),
     defaults: settings(row.defaults),
+    reminders:
+      row.reminders === undefined
+        ? { ...preRideReminderDefaults }
+        : reminderSettings(row.reminders),
+    reminder_defaults:
+      row.reminder_defaults === undefined
+        ? { ...preRideReminderDefaults }
+        : reminderSettings(row.reminder_defaults),
     conflict: row.conflict === undefined ? false : boolean(row.conflict),
   };
 }

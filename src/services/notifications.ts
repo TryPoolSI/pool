@@ -10,6 +10,7 @@ import {
   parseUpdate,
   type NotificationPage,
   type NotificationSettings,
+  type PreRideReminderSettings,
   type ActionCard,
   type UpdateCard,
 } from "@/lib/notifications";
@@ -134,9 +135,11 @@ export function useSaveNotificationPreferences() {
   return useMutation({
     mutationFn: async ({
       settings,
+      reminders,
       version,
     }: {
       settings: NotificationSettings;
+      reminders?: PreRideReminderSettings;
       version: number;
     }) => {
       const client = createClient();
@@ -145,6 +148,7 @@ export function useSaveNotificationPreferences() {
         .rpc("save_notification_preferences", {
           p_settings: settings,
           p_version: version,
+          ...(reminders ? { p_reminders: reminders } : {}),
         })
         .setHeader("Authorization", authorization);
       if (error)

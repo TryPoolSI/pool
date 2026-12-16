@@ -3,9 +3,12 @@ import { useRouter } from "expo-router";
 import { View, useWindowDimensions } from "react-native";
 import {
   isNotificationMode,
+  isReminderLead,
   notificationGroups,
   notificationPath,
   type NotificationMode,
+  type PreRideReminderSettings,
+  type ReminderLead,
   type Topic,
 } from "@/lib/notifications";
 import { reconcileDevicePushState } from "@/lib/push";
@@ -30,6 +33,65 @@ const options = [
   { value: "quiet", label: "Quiet" },
   { value: "off", label: "Off" },
 ];
+
+const reminderOptions = [
+  { value: "off", label: "Off" },
+  { value: "15m", label: "15 min" },
+  { value: "30m", label: "30 min" },
+  { value: "60m", label: "60 min" },
+];
+
+const reminderControls = [
+  {
+    id: "driver",
+    field: "driver_reminder",
+    name: "When I’m driving",
+    example:
+      "Default 30 min before pickup when you’re the confirmed driver.",
+  },
+  {
+    id: "family",
+    field: "family_reminder",
+    name: "When my family is riding",
+    example: "Opt in for a reminder before rides your family has joined.",
+  },
+] as const;
+
+function ReminderControl({
+  control,
+  value,
+  disabled,
+  onChange,
+}: {
+  control: (typeof reminderControls)[number];
+  value: ReminderLead;
+  disabled: boolean;
+  onChange: (lead: ReminderLead) => void;
+}) {
+  const { fontScale } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  return (
+    <View
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      style={{ gap: spacing.xs }}
+    >
+      <UI.Strong>{control.name}</UI.Strong>
+      <UI.Small>{control.example}</UI.Small>
+      <UI.Choice
+        name={control.field}
+        aria-label={control.name}
+        options={reminderOptions}
+        value={value}
+        stacked={width < 260 * fontScale}
+        announceGroup
+        disabled={disabled}
+        onChange={({ target }) => {
+          if (isReminderLead(target.value)) onChange(target.value);
+        }}
+      />
+    </View>
+  );
+}
 
 function TopicControl({
   topic,
@@ -247,11 +309,17 @@ function NotificationSettingsForm() {
   const [edits, setEdits] = useState<Partial<Record<Topic, NotificationMode>>>(
     {},
   );
+  const [reminderEdits, setReminderEdits] = useState<
+    Partial<PreRideReminderSettings>
+  >({});
   const [baseVersion, setBaseVersion] = useState<number>();
   const [confirmation, setConfirmation] = useState("");
   const [conflict, setConflict] = useState(false);
   const data = preferences.data;
   const settings = data ? { ...data.settings, ...edits } : undefined;
+  const reminders = data ? { ...data.reminders, ...reminderEdits } : undefined;
+  const hasEdits =
+    Object.keys(edits).length > 0 || Object.keys(reminderEdits).length > 0;
 
   return (
     <>
@@ -284,8 +352,35 @@ function NotificationSettingsForm() {
           </UI.Button>
         </UI.Section>
       )}
-      {data && settings && (
+      {data && settings && reminders && (
         <>
+          <UI.Section
+            style={{ maxWidth: styles.form.maxWidth, gap: spacing.md }}
+          >
+            <UI.Heading2 style={{ marginBottom: 0 }}>
+              Pre-ride reminders
+            </UI.Heading2>
+            <UI.Small>
+              Reminders only name the general route, never street addresses or
+              child names.
+            </UI.Small>
+            {reminderControls.map((control) => (
+              <ReminderControl
+                key={control.id}
+                control={control}
+                value={reminders[control.id]}
+                disabled={save.isPending}
+                onChange={(lead) => {
+                  setConfirmation("");
+                  setBaseVersion((previous) => previous ?? data.version);
+                  setReminderEdits((previous) => ({
+                    ...previous,
+                    [control.id]: lead,
+                  }));
+                }}
+              />
+            ))}
+          </UI.Section>
           {notificationGroups.map((group) => (
             <UI.Section
               key={group.title}
@@ -331,6 +426,7 @@ function NotificationSettingsForm() {
                 setConfirmation("");
                 setBaseVersion((previous) => previous ?? data.version);
                 setEdits(data.defaults);
+                setReminderEdits(data.reminder_defaults);
               }}
             >
               Restore recommended settings
@@ -338,13 +434,14 @@ function NotificationSettingsForm() {
             <UI.Box style={[styles.row, { flexWrap: "wrap" }]}>
               <UI.Button
                 className="primary"
-                disabled={!Object.keys(edits).length || save.isPending}
+                disabled={!hasEdits || save.isPending}
                 busy={save.isPending}
                 onPress={async () => {
                   setConfirmation("");
                   try {
                     const result = await save.mutateAsync({
                       settings,
+                      reminders,
                       version: baseVersion ?? data.version,
                     });
                     setConflict(result.conflict);
@@ -353,6 +450,7 @@ function NotificationSettingsForm() {
                     );
                     if (!result.conflict) {
                       setEdits({});
+                      setReminderEdits({});
                       setConfirmation("Notification settings saved.");
                     }
                   } catch {
