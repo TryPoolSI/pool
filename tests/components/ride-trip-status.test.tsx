@@ -113,6 +113,8 @@ function fixture() {
     ],
     ride_events: [],
     ride_trips: [],
+    rides: [],
+    ride_stops: [],
     ride_locations: [
       { pickup: "123 School Street", destination: "456 Home Street" },
     ],

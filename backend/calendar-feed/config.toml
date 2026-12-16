@@ -1,0 +1,7 @@
+# Deployment configuration for the calendar-feed Supabase Edge Function.
+# Kept outside supabase/config.toml so the Supabase delivery guard only sees
+# versioned SQL migrations under supabase/.
+project_id = "pool-calendar-feed-function"
+
+[functions.calendar-feed]
+verify_jwt = false

@@ -1,6 +1,7 @@
 import { isAuthRetryableFetchError, type AuthError } from "@supabase/supabase-js";
 import { Fields } from "./fields";
 import { invitationParts, pendingInvitation } from "./invitation-link";
+import { revokeCurrentDevicePushOnSignOut } from "./push-device";
 import { beginSessionEnd } from "./session-end";
 
 import { redirect } from "@/lib/navigation";
@@ -229,6 +230,7 @@ export async function requestEmailChange(
 
 export async function signOut(switchAccount = false): Promise<AuthState> {
   const client = await createClient();
+  await revokeCurrentDevicePushOnSignOut(client).catch(() => {});
   const finish = beginSessionEnd(switchAccount ? "switch-account" : "signed-out");
   const { error } = await client.auth
     .signOut({ scope: "local" })
