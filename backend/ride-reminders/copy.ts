@@ -43,13 +43,39 @@ export function deduplicateDueReminders<
   return unique;
 }
 
+function parseTimestamp(value: string | number | Date | undefined): number {
+  if (value === undefined) return Number.NaN;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === "number") return value;
+  return Date.parse(value);
+}
+
+export function remainingReminderMinutes(
+  reminder: Pick<DueRideReminder, "starts_at" | "claimed_at" | "lead_minutes">,
+  now?: string | number | Date,
+): number {
+  const startsAtMs = Date.parse(reminder.starts_at);
+  const referenceMs =
+    now !== undefined
+      ? parseTimestamp(now)
+      : reminder.claimed_at !== undefined
+        ? Date.parse(reminder.claimed_at)
+        : Date.now();
+  if (Number.isFinite(startsAtMs) && Number.isFinite(referenceMs)) {
+    return Math.max(1, Math.round((startsAtMs - referenceMs) / 60_000));
+  }
+  return Math.max(1, Math.round(reminder.lead_minutes));
+}
+
 export function formatPreRideReminder(
   reminder: DueRideReminder,
+  now?: string | number | Date,
 ): ReminderMessage {
   const pickup = reminder.pickup_summary.trim();
   const destination = reminder.destination_summary.trim();
   const route = `${pickup} → ${destination}`;
-  const minutes = Math.max(1, Math.round(reminder.lead_minutes));
+  const minutes = remainingReminderMinutes(reminder, now);
+  const leadMinutes = Math.max(1, Math.round(reminder.lead_minutes));
   const title =
     reminder.reminder_kind === "driver_pre_ride"
       ? `Reminder: driving carpool in ${minutes} min (${route})`
@@ -63,7 +89,7 @@ export function formatPreRideReminder(
     rideId: reminder.ride_id,
     userId: reminder.user_id,
     reminderKind: reminder.reminder_kind,
-    leadMinutes: minutes,
+    leadMinutes,
     title,
     body,
     url: `/app/rides/${reminder.ride_id}`,

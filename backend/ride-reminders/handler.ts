@@ -174,8 +174,14 @@ export function rideRemindersHandler({
         return json({ error: "reminder_claim_failed" }, 503);
       }
 
+      const dispatchNow =
+        typeof payload.now === "string"
+          ? payload.now
+          : new Date().toISOString();
       const unique = deduplicateDueReminders(rows);
-      const messages = unique.map(formatPreRideReminder);
+      const messages = unique.map((row) =>
+        formatPreRideReminder(row, row.claimed_at ?? dispatchNow),
+      );
 
       let delivered = 0;
       let failed = 0;

@@ -72,13 +72,14 @@ test("Maps URL builders return null when exact locations are absent or blank and
   assert.equal(destOnlyWeb.searchParams.get("destination"), "456 North Fields Way");
 });
 
-test("pre-ride reminder copy uses coarse route summaries and never includes exact addresses or child names", () => {
+test("pre-ride reminder copy uses coarse route summaries and calculates countdown from pickup time", () => {
   const driverMessage = formatPreRideReminder({
     ride_id: rideId,
     user_id: driverId,
     reminder_kind: "driver_pre_ride",
     lead_minutes: 30,
     starts_at: "2026-12-15T15:30:00Z",
+    claimed_at: "2026-12-15T15:00:00Z",
     timezone: "America/Denver",
     pickup_summary: "Cedar Corner",
     destination_summary: "North Fields",
@@ -93,19 +94,38 @@ test("pre-ride reminder copy uses coarse route summaries and never includes exac
     `${rideId}:${driverId}:driver_pre_ride`,
   );
 
-  const familyMessage = formatPreRideReminder({
+  const lateDriverMessage = formatPreRideReminder({
     ride_id: rideId,
-    user_id: parentId,
-    reminder_kind: "family_pre_ride",
-    lead_minutes: 15,
+    user_id: driverId,
+    reminder_kind: "driver_pre_ride",
+    lead_minutes: 30,
     starts_at: "2026-12-15T15:30:00Z",
+    claimed_at: "2026-12-15T15:25:00Z",
     timezone: "America/Denver",
     pickup_summary: "Cedar Corner",
     destination_summary: "North Fields",
   });
   assert.equal(
+    lateDriverMessage.title,
+    "Reminder: driving carpool in 5 min (Cedar Corner → North Fields)",
+  );
+
+  const familyMessage = formatPreRideReminder(
+    {
+      ride_id: rideId,
+      user_id: parentId,
+      reminder_kind: "family_pre_ride",
+      lead_minutes: 60,
+      starts_at: "2026-12-15T15:30:00Z",
+      timezone: "America/Denver",
+      pickup_summary: "Cedar Corner",
+      destination_summary: "North Fields",
+    },
+    "2026-12-15T15:18:00Z",
+  );
+  assert.equal(
     familyMessage.title,
-    "Reminder: carpool in 15 min (Cedar Corner → North Fields)",
+    "Reminder: carpool in 12 min (Cedar Corner → North Fields)",
   );
   assert.equal(
     familyMessage.dedupeKey,
@@ -294,7 +314,7 @@ test("rideRemindersHandler enforces auth, validates inputs, deduplicates, and di
   );
   assert.equal(
     data.messages[1].title,
-    "Reminder: carpool in 60 min (Cedar Corner → North Fields)",
+    "Reminder: carpool in 30 min (Cedar Corner → North Fields)",
   );
   assert.equal(calls.length, 5);
   assert.deepEqual(JSON.parse(calls[0].init.body), {
