@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { registerAuthTestLoader } from "./auth-test-loader.mjs";
+import { dispatchRideReminders } from "./dispatch-ride-reminders.mjs";
 import {
   deduplicateDueReminders,
   formatPreRideReminder,
@@ -273,4 +275,52 @@ test("rideRemindersHandler enforces auth, validates inputs, deduplicates, and di
     p_now: "2026-12-15T15:00:00Z",
     p_limit: 50,
   });
+});
+
+test("dispatchRideReminders invokes the ride-reminders edge function and checks workflow schedule", async () => {
+  await assert.rejects(
+    dispatchRideReminders({ SUPABASE_URL: "", REMINDER_DISPATCH_SECRET: "s" }),
+    /Missing SUPABASE_URL/,
+  );
+  await assert.rejects(
+    dispatchRideReminders({
+      SUPABASE_URL: "http://evil.example",
+      REMINDER_DISPATCH_SECRET: "s",
+    }),
+    /Unsupported SUPABASE_URL protocol/,
+  );
+
+  let seen;
+  const result = await dispatchRideReminders(
+    {
+      SUPABASE_URL: "https://pool-project.supabase.co/",
+      REMINDER_DISPATCH_SECRET: "dispatch-secret",
+    },
+    async (url, init) => {
+      seen = { url, init };
+      return Response.json({ claimed: 2, delivered: 2, failed: 0 });
+    },
+  );
+  assert.equal(seen.url, "https://pool-project.supabase.co/functions/v1/ride-reminders");
+  assert.equal(seen.init.method, "POST");
+  assert.equal(seen.init.headers.Authorization, "Bearer dispatch-secret");
+  assert.deepEqual(result, { claimed: 2, delivered: 2, failed: 0 });
+
+  await assert.rejects(
+    dispatchRideReminders(
+      {
+        SUPABASE_URL: "https://pool-project.supabase.co",
+        REMINDER_DISPATCH_SECRET: "dispatch-secret",
+      },
+      async () => Response.json({ claimed: 2, delivered: 1, failed: 1 }),
+    ),
+    /failed to deliver 1 of 2/,
+  );
+
+  const workflow = readFileSync(
+    new URL("../.github/workflows/ride-reminders.yml", import.meta.url),
+    "utf8",
+  );
+  assert.match(workflow, /cron:\s*["']\*\/5 \* \* \* \*["']/);
+  assert.match(workflow, /node scripts\/dispatch-ride-reminders\.mjs/);
 });

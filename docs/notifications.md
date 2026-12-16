@@ -38,3 +38,21 @@ Every read rechecks current account, family and circle access. Scoped history al
 The database stores source identities, membership periods and exact per-account acknowledgements for notification history. Responses have coarse route summaries and approved destination identifiers. Child identities, private addresses, invitation codes and contact details stay in their existing protected workflows. Grouped versions reflect the underlying occurrences, so a new sibling event is unread and an older acknowledgement can still apply to its original occurrences.
 
 The migration starts new update history at installation and can carry forward eligible announcements from the prior three days as read. It preserves prior RPCs for installed clients. The existing release pipeline applies the compatible migration before the application. Operational checks cover sanitized notification RPC failures, latency and the daily retention job. See [Deployment](deployment.md).
+
+## Pre-ride reminders
+
+Confirmed drivers default to a 30-minute pre-ride reminder, and adults in joined families can opt into 15-, 30- or 60-minute reminders in notification settings. Reminders use coarse route summaries and never include exact street addresses or child names.
+
+1. Apply the repository migration to install `ride_reminders_due` and the daily retention job.
+2. Deploy the `ride-reminders` Edge Function from `backend/ride-reminders/` with JWT verification disabled (the function validates `REMINDER_DISPATCH_SECRET` directly):
+
+   ```sh
+   pool_reminders_stage=$(mktemp -d)
+   mkdir -p "$pool_reminders_stage/supabase/functions/ride-reminders"
+   printf 'project_id = "pool-ride-reminders-function"\n' > "$pool_reminders_stage/supabase/config.toml"
+   cp backend/ride-reminders/*.ts "$pool_reminders_stage/supabase/functions/ride-reminders/"
+   npx supabase functions deploy ride-reminders --no-verify-jwt --workdir "$pool_reminders_stage" --project-ref "$pool_project_ref" --use-api
+   ```
+
+3. Set the Edge Function secrets `REMINDER_DISPATCH_SECRET`, `REMINDER_WEBHOOK_URL` and (if required by the delivery gateway) `REMINDER_WEBHOOK_TOKEN`.
+4. Enable recurring 5-minute dispatch in `.github/workflows/ride-reminders.yml` by setting `REMINDER_DISPATCH_ENABLED=true`, `PRODUCTION_SUPABASE_URL` and `REMINDER_DISPATCH_SECRET` in the `production` GitHub Actions environment.
