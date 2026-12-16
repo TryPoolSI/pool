@@ -11,13 +11,21 @@ import {
   type ReminderLead,
   type Topic,
 } from "@/lib/notifications";
+import { reconcileDevicePushState } from "@/lib/push";
 import {
   useNotificationPreferences,
   useSaveNotificationPreferences,
 } from "@/services/notifications";
+import {
+  useDevicePushState,
+  useDisableDevicePush,
+  useEnableDevicePush,
+  usePushDevices,
+  useRemovePushDevice,
+} from "@/services/push";
 import { useSession } from "@/services/session";
 import * as UI from "@/ui/elements";
-import { spacing, styles } from "@/ui/styles";
+import { colors, spacing, styles } from "@/ui/styles";
 import { PageHeading } from "../presentation";
 
 const options = [
@@ -122,6 +130,178 @@ function TopicControl({
   );
 }
 
+function PushDevicesSection() {
+  const devices = usePushDevices();
+  const deviceState = useDevicePushState();
+  const enablePush = useEnableDevicePush();
+  const disablePush = useDisableDevicePush();
+  const removeDevice = useRemovePushDevice();
+  const [statusMessage, setStatusMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const effectiveDeviceState = reconcileDevicePushState(
+    deviceState.data,
+    devices.data,
+  );
+  const busy =
+    enablePush.isPending || disablePush.isPending || removeDevice.isPending;
+
+  return (
+    <UI.Section
+      aria-label="Push alerts on your devices"
+      style={{ maxWidth: styles.form.maxWidth, gap: spacing.sm }}
+    >
+      <UI.Heading2 style={{ marginBottom: 0 }}>
+        Push alerts on your devices
+      </UI.Heading2>
+      <UI.Paragraph style={{ marginVertical: 0 }}>
+        Push alerts follow your On topics below. Quiet and Off topics stay
+        inside Pool. Alerts never include child names or exact addresses.
+      </UI.Paragraph>
+      {effectiveDeviceState?.status === "available" && (
+        <UI.Button
+          className="secondary"
+          disabled={busy}
+          busy={enablePush.isPending}
+          onPress={async () => {
+            setStatusMessage("");
+            setErrorMessage("");
+            try {
+              const saved = await enablePush.mutateAsync();
+              setStatusMessage(
+                `Push alerts turned on for ${saved.device_label}.`,
+              );
+            } catch (error) {
+              setErrorMessage(
+                error instanceof Error
+                  ? error.message
+                  : "Pool couldn’t turn on push alerts on this device.",
+              );
+            }
+          }}
+        >
+          {enablePush.isPending
+            ? "Turning on…"
+            : "Turn on push on this device"}
+        </UI.Button>
+      )}
+      {effectiveDeviceState?.status === "enabled" && (
+        <UI.Box style={{ gap: spacing.xs }}>
+          <UI.Small style={{ color: colors.blue }}>
+            Push alerts are on for this device.
+          </UI.Small>
+          <UI.Button
+            className="secondary"
+            disabled={busy}
+            busy={disablePush.isPending}
+            onPress={async () => {
+              setStatusMessage("");
+              setErrorMessage("");
+              try {
+                await disablePush.mutateAsync();
+                setStatusMessage("Push alerts turned off on this device.");
+              } catch (error) {
+                setErrorMessage(
+                  error instanceof Error
+                    ? error.message
+                    : "Pool couldn’t turn off push alerts on this device.",
+                );
+              }
+            }}
+          >
+            {disablePush.isPending
+              ? "Turning off…"
+              : "Turn off push on this device"}
+          </UI.Button>
+        </UI.Box>
+      )}
+      {effectiveDeviceState?.status === "denied" && (
+        <UI.Small>
+          Notifications are blocked for Pool in your browser settings. Allow
+          notifications there, then reload this page to turn them on.
+        </UI.Small>
+      )}
+      {effectiveDeviceState?.status === "not-configured" && (
+        <UI.Small>
+          Web push alerts aren’t configured for this Pool site yet.
+        </UI.Small>
+      )}
+      {effectiveDeviceState?.status === "unsupported" && (
+        <UI.Small>
+          Push alerts aren’t supported in this browser. You’ll still see
+          everything in Notifications.
+        </UI.Small>
+      )}
+      {effectiveDeviceState?.status === "native-build-required" && (
+        <UI.Small>
+          Push alerts on iPhone require a signed TestFlight or App Store build.
+        </UI.Small>
+      )}
+      {statusMessage ? (
+        <UI.Paragraph role="status" style={{ marginVertical: 0 }}>
+          {statusMessage}
+        </UI.Paragraph>
+      ) : null}
+      {errorMessage ? (
+        <UI.Small style={{ color: colors.coralInk }}>{errorMessage}</UI.Small>
+      ) : null}
+      {devices.isPending && <UI.Small>Checking your registered devices…</UI.Small>}
+      {devices.isError && (
+        <UI.Small style={{ color: colors.coralInk }}>
+          {devices.error.message}
+        </UI.Small>
+      )}
+      {devices.data && devices.data.length > 0 && (
+        <UI.Box style={{ gap: spacing.xs, marginTop: spacing.xs }}>
+          <UI.Strong>Registered devices</UI.Strong>
+          <UI.List>
+            {devices.data.map((device) => (
+              <UI.ListItem
+                key={device.id}
+                style={[
+                  styles.row,
+                  {
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    paddingVertical: spacing.xs,
+                  },
+                ]}
+              >
+                <UI.Box>
+                  <UI.Strong>{device.device_label}</UI.Strong>
+                  <UI.Small>
+                    {device.platform === "ios" ? "iOS" : "Web"}
+                  </UI.Small>
+                </UI.Box>
+                <UI.Button
+                  className="quiet"
+                  aria-label={`Remove ${device.device_label}`}
+                  disabled={busy}
+                  onPress={async () => {
+                    setStatusMessage("");
+                    setErrorMessage("");
+                    try {
+                      await removeDevice.mutateAsync(device.id);
+                      setStatusMessage(`Removed ${device.device_label}.`);
+                    } catch (error) {
+                      setErrorMessage(
+                        error instanceof Error
+                          ? error.message
+                          : "Pool couldn’t remove that device.",
+                      );
+                    }
+                  }}
+                >
+                  Remove
+                </UI.Button>
+              </UI.ListItem>
+            ))}
+          </UI.List>
+        </UI.Box>
+      )}
+    </UI.Section>
+  );
+}
+
 function NotificationSettingsForm() {
   const preferences = useNotificationPreferences();
   const save = useSaveNotificationPreferences();
@@ -160,6 +340,7 @@ function NotificationSettingsForm() {
           act on the ride or invitation.
         </UI.Paragraph>
       </UI.Section>
+      <PushDevicesSection />
       {preferences.isPending && (
         <UI.Loading>Loading notification settings…</UI.Loading>
       )}

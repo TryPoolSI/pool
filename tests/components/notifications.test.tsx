@@ -217,6 +217,10 @@ test("settings preserve edits across refresh and conflict and require a second s
               reminder_defaults: preRideReminderDefaults,
             }),
         };
+      if (name === "push_devices")
+        return {
+          abortSignal: async () => result([]),
+        };
       versions.push(args.p_version);
       savedReminders.push(args.p_reminders);
       return Promise.resolve(

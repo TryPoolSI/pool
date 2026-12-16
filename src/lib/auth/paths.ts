@@ -1,6 +1,7 @@
 import { parseRideReuse, rideReusePath, unavailableRideReusePath } from "../ride-reuse-path";
 
 export const ACCOUNT_PATH = "/app/account";
+export const CALENDAR_SYNC_PATH = "/app/account/calendar";
 export const RIDE_PLANNING_PATH = "/app/account/ride-planning";
 export const INVITATIONS_PATH = "/app/invitations";
 export const INVITATION_SIGN_IN = "/sign-in?next=/app/invitations";

@@ -1,3 +1,9 @@
+import {
+  checkinPresetNotificationSummary,
+  isRideCheckinPreset,
+  type RideCheckinPreset,
+} from "./ride-checkins";
+
 export const notificationPath = "/app/notifications";
 export const notificationSettingsPath = "/app/notifications/settings";
 
@@ -154,6 +160,7 @@ export type ActionCard = CardDisplay & {
 type UpdateDetails = CardDisplay & {
   personal?: boolean;
   covered?: boolean;
+  checkin_preset?: RideCheckinPreset;
   quantity: number;
 };
 type UpdateWords = {
@@ -277,6 +284,20 @@ export const updateCopy = {
     icon: "check",
   }),
   trip_completed: () => ({ text: "Every handoff is confirmed", icon: "check" }),
+  ride_checkin: ({ who, checkin_preset }) => ({
+    text: checkinPresetNotificationSummary(
+      checkin_preset ?? "custom_note",
+      who,
+    ),
+    icon:
+      checkin_preset === "running_5_late" ||
+      checkin_preset === "running_10_late"
+        ? "clock"
+        : "check",
+    open:
+      checkin_preset === "running_5_late" ||
+      checkin_preset === "running_10_late",
+  }),
   guardian_joined: ({ who }) => ({
     text: `${who || "A guardian"} joined your family`,
     icon: "users",
@@ -503,6 +524,12 @@ export function parseUpdate(value: unknown): UpdateCard {
     quantity: number(row.quantity),
     personal: row.personal == null ? undefined : boolean(row.personal),
     covered: row.covered == null ? undefined : boolean(row.covered),
+    checkin_preset:
+      row.checkin_preset == null
+        ? undefined
+        : isRideCheckinPreset(row.checkin_preset)
+          ? row.checkin_preset
+          : invalid(),
   };
 }
 
