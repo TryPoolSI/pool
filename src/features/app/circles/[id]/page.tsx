@@ -19,6 +19,8 @@ import {
 } from "../../membership-form";
 import { InvitationList } from "../../invitation-list";
 import { PracticeSettingsLink } from "../../handoffs/settings";
+import { DrivingBalanceCard } from "../../driving-balance-card";
+import { OpenDrivesSheet } from "../../open-drives-sheet";
 
 async function loadCirclePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -71,10 +73,14 @@ function Circle({ id, currentCircle, roster, owned, coordinator }: CircleModel) 
       );
   return (
     <>
-      <PageHeading title={currentCircle.name}>
+      <PageHeading
+        title={currentCircle.name}
+        action={<OpenDrivesSheet circleId={id} tone="primary" />}
+      >
         A circle is the group of families you share rides with.
       </PageHeading>
       <PracticeSettingsLink familyId={mine?.id} circleId={id} />
+      <DrivingBalanceCard circleId={id} />
       <UI.Section>
         <UI.Box className="section-head">
           <UI.Heading2 style={{ marginBottom: 0 }}>Families</UI.Heading2>

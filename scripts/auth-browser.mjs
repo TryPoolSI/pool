@@ -42,6 +42,7 @@ import { rideSeriesPermissionTests } from "./ride-series-permissions.mjs";
 import { pushPermissionTests } from "./push-permissions.mjs";
 import { practiceHandoffPermissionTests, practiceHandoffUpgrade } from "./practice-handoff-permissions.mjs";
 import { rideMapPermissionTests } from "./ride-map-permissions.mjs";
+import { drivingBalancePermissionTests } from "./driving-balance-permissions.mjs";
 import { rideCheckinPermissionTests } from "./ride-checkins-permissions.mjs";
 import { rideStopsPermissionTests } from "./ride-stops-permissions.mjs";
 import { calendarSyncPermissionTests } from "./calendar-sync-permissions.mjs";
@@ -455,6 +456,7 @@ try {
   await rideSeriesPermissionTests(status);
   await pushPermissionTests(status, sql);
   await practiceHandoffPermissionTests(status, sql);
+  await drivingBalancePermissionTests(status, sql);
   await calendarSyncPermissionTests(status, sql);
   await migrationDatabaseTests(status, sql);
   console.log(
@@ -563,17 +565,19 @@ try {
                         ? ["tests/auth/handoffs.spec.mjs", "tests/auth/practice-handoffs.spec.mjs"]
                         : process.argv.includes("--ride-maps-only")
                           ? ["tests/auth/ride-maps.spec.mjs"]
-                          : process.argv.includes("--ride-checkins-only")
-                            ? ["tests/auth/ride-checkins.spec.mjs"]
-                            : process.argv.includes("--ride-stops-only")
-                              ? ["tests/auth/ride-stops.spec.mjs"]
-                              : process.argv.includes("--calendar-only")
-                                ? ["tests/auth/calendar-sync.spec.mjs"]
-                                : process.argv.includes("--series-only")
-                                  ? ["tests/auth/ride-series.spec.mjs"]
-                                  : process.argv.includes("--notifications-only")
-                                    ? ["tests/auth/notifications.spec.mjs"]
-                                    : process.argv.includes("--presentation-only")
+                          : process.argv.includes("--driving-balance-only")
+                            ? ["tests/auth/driving-balance.spec.mjs"]
+                            : process.argv.includes("--ride-checkins-only")
+                              ? ["tests/auth/ride-checkins.spec.mjs"]
+                              : process.argv.includes("--ride-stops-only")
+                                ? ["tests/auth/ride-stops.spec.mjs"]
+                                : process.argv.includes("--calendar-only")
+                                  ? ["tests/auth/calendar-sync.spec.mjs"]
+                                  : process.argv.includes("--series-only")
+                                    ? ["tests/auth/ride-series.spec.mjs"]
+                                    : process.argv.includes("--notifications-only")
+                                      ? ["tests/auth/notifications.spec.mjs"]
+                                      : process.argv.includes("--presentation-only")
                             ? ["tests/auth/presentation.spec.mjs"]
                             : process.argv.includes("--session-only")
                               ? [
