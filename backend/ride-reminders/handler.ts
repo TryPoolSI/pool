@@ -108,7 +108,7 @@ export function rideRemindersHandler({
     }
 
     const secret = dispatchSecret?.trim();
-    if (!secret || !supabaseUrl || !serviceRoleKey) {
+    if (!secret || !supabaseUrl || !serviceRoleKey || !sendMessage) {
       return json({ error: "dispatcher_not_configured" }, 503);
     }
 
@@ -152,20 +152,20 @@ export function rideRemindersHandler({
     }
 
     try {
-      const response = await fetcher(
-        `${supabaseUrl}/rest/v1/rpc/ride_reminders_due`,
-        {
+      const callRpc = (name: string, body: Record<string, unknown>) =>
+        fetcher(`${supabaseUrl}/rest/v1/rpc/${name}`, {
           method: "POST",
           headers: {
             Authorization: `Bearer ${serviceRoleKey}`,
             apikey: serviceRoleKey,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(rpcBody),
+          body: JSON.stringify(body),
           signal: AbortSignal.timeout(10_000),
           redirect: "error",
-        },
-      );
+        });
+
+      const response = await callRpc("ride_reminders_due", rpcBody);
       if (!response.ok) {
         return json({ error: "reminder_claim_failed" }, 503);
       }
@@ -179,14 +179,37 @@ export function rideRemindersHandler({
 
       let delivered = 0;
       let failed = 0;
-      if (sendMessage) {
-        for (const message of messages) {
+      for (const message of messages) {
+        const keyBody = {
+          p_ride_id: message.rideId,
+          p_user_id: message.userId,
+          p_reminder_kind: message.reminderKind,
+        };
+        let sent = false;
+        try {
+          const outcome = await sendMessage(message);
+          sent = outcome.ok;
+        } catch {
+          sent = false;
+        }
+
+        if (sent) {
           try {
-            const outcome = await sendMessage(message);
-            if (outcome.ok) delivered += 1;
-            else failed += 1;
+            const ack = await callRpc("ride_reminder_delivered", keyBody);
+            if (ack.ok) {
+              delivered += 1;
+            } else {
+              failed += 1;
+            }
           } catch {
             failed += 1;
+          }
+        } else {
+          failed += 1;
+          try {
+            await callRpc("ride_reminder_release", keyBody);
+          } catch {
+            // Lease expiration in ride_reminders_due ensures eventual retry.
           }
         }
       }
@@ -195,7 +218,7 @@ export function rideRemindersHandler({
         claimed: messages.length,
         delivered,
         failed,
-        deliveryConfigured: Boolean(sendMessage),
+        deliveryConfigured: true,
         messages,
       });
     } catch {

@@ -129,25 +129,37 @@ export async function notificationPermissionTests(status, sql) {
     "f",
   );
   for (const role of ["anon", "authenticated"]) {
+    for (const fn of [
+      "ride_reminders_due(timestamptz,integer)",
+      "ride_reminder_delivered(uuid,uuid,text,timestamptz)",
+      "ride_reminder_release(uuid,uuid,text)",
+    ]) {
+      assert.equal(
+        sql(
+          `select has_function_privilege('${role}','pool_private.${fn}','execute')`,
+        ),
+        "f",
+      );
+      assert.equal(
+        sql(
+          `select has_function_privilege('${role}','public.${fn}','execute')`,
+        ),
+        "f",
+      );
+    }
+  }
+  for (const fn of [
+    "ride_reminders_due(timestamptz,integer)",
+    "ride_reminder_delivered(uuid,uuid,text,timestamptz)",
+    "ride_reminder_release(uuid,uuid,text)",
+  ]) {
     assert.equal(
       sql(
-        `select has_function_privilege('${role}','pool_private.ride_reminders_due(timestamptz,integer)','execute')`,
+        `select has_function_privilege('service_role','public.${fn}','execute')`,
       ),
-      "f",
-    );
-    assert.equal(
-      sql(
-        `select has_function_privilege('${role}','public.ride_reminders_due(timestamptz,integer)','execute')`,
-      ),
-      "f",
+      "t",
     );
   }
-  assert.equal(
-    sql(
-      "select has_function_privilege('service_role','public.ride_reminders_due(timestamptz,integer)','execute')",
-    ),
-    "t",
-  );
   await denied(anon, "ride_reminders_due", {});
   await denied(a.db, "ride_reminders_due", {});
 
@@ -931,12 +943,52 @@ export async function notificationPermissionTests(status, sql) {
     ),
     false,
   );
-  // Second claim at the same timestamp is idempotent (deduplicated per ride_id, user_id, reminder_kind).
-  const claimedSecond = await rpc(serviceClient, "ride_reminders_due", {
+  // Active lease prevents duplicate claims at the same timestamp.
+  const claimedWhileLeased = await rpc(serviceClient, "ride_reminders_due", {
     p_now: reminderNow,
   });
   assert.equal(
-    claimedSecond.some((row) => row.ride_id === reminderRide.ride),
+    claimedWhileLeased.some((row) => row.ride_id === reminderRide.ride),
+    false,
+  );
+  // Releasing a failed delivery makes it eligible for immediate retry.
+  assert.equal(
+    await rpc(serviceClient, "ride_reminder_release", {
+      p_ride_id: reminderRide.ride,
+      p_user_id: d.id,
+      p_reminder_kind: "driver_pre_ride",
+    }),
+    true,
+  );
+  const reclaimedAfterRelease = await rpc(serviceClient, "ride_reminders_due", {
+    p_now: reminderNow,
+  });
+  assert.deepEqual(
+    reclaimedAfterRelease
+      .filter((row) => row.ride_id === reminderRide.ride)
+      .map((row) => [row.user_id, row.reminder_kind]),
+    [[d.id, "driver_pre_ride"]],
+  );
+  // Acknowledging delivery prevents future retries even after the lease expires.
+  for (const row of forReminderRide) {
+    assert.equal(
+      await rpc(serviceClient, "ride_reminder_delivered", {
+        p_ride_id: row.ride_id,
+        p_user_id: row.user_id,
+        p_reminder_kind: row.reminder_kind,
+        p_delivered_at: reminderNow,
+      }),
+      true,
+    );
+  }
+  const afterLeaseExpiry = new Date(
+    Date.parse(reminderNow) + 5 * 60_000,
+  ).toISOString();
+  const claimedAfterAck = await rpc(serviceClient, "ride_reminders_due", {
+    p_now: afterLeaseExpiry,
+  });
+  assert.equal(
+    claimedAfterAck.some((row) => row.ride_id === reminderRide.ride),
     false,
   );
   assert.ok(

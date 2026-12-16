@@ -198,6 +198,29 @@ test("rideRemindersHandler enforces auth, validates inputs, deduplicates, and di
     503,
   );
 
+  const unconfiguredCalls = [];
+  const unconfiguredDelivery = rideRemindersHandler({
+    supabaseUrl: "https://pool-db.example",
+    serviceRoleKey: "service-role-secret",
+    dispatchSecret: "cron-secret-token",
+    async fetcher(input) {
+      unconfiguredCalls.push(input);
+      return Response.json([]);
+    },
+  });
+  assert.equal(
+    (
+      await unconfiguredDelivery(
+        new Request("https://pool-edge.example/ride-reminders", {
+          method: "POST",
+          headers: { authorization: "Bearer cron-secret-token" },
+        }),
+      )
+    ).status,
+    503,
+  );
+  assert.equal(unconfiguredCalls.length, 0);
+
   const calls = [];
   const handler = rideRemindersHandler({
     supabaseUrl: "https://pool-db.example",
@@ -209,9 +232,12 @@ test("rideRemindersHandler enforces auth, validates inputs, deduplicates, and di
       const url = new URL(input);
       calls.push({ url, init });
       if (url.hostname === "pool-db.example") {
-        assert.equal(url.pathname, "/rest/v1/rpc/ride_reminders_due");
         assert.equal(init.headers.Authorization, "Bearer service-role-secret");
-        return Response.json(dueRows);
+        if (url.pathname === "/rest/v1/rpc/ride_reminders_due") {
+          return Response.json(dueRows);
+        }
+        assert.equal(url.pathname, "/rest/v1/rpc/ride_reminder_delivered");
+        return Response.json(true);
       }
       assert.equal(url.hostname, "push-gateway.example");
       assert.equal(init.headers.Authorization, "Bearer gateway-token");
@@ -270,11 +296,107 @@ test("rideRemindersHandler enforces auth, validates inputs, deduplicates, and di
     data.messages[1].title,
     "Reminder: carpool in 60 min (Cedar Corner → North Fields)",
   );
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 5);
   assert.deepEqual(JSON.parse(calls[0].init.body), {
     p_now: "2026-12-15T15:00:00Z",
     p_limit: 50,
   });
+  assert.deepEqual(
+    calls
+      .filter((c) => c.url.pathname === "/rest/v1/rpc/ride_reminder_delivered")
+      .map((c) => JSON.parse(c.init.body)),
+    [
+      {
+        p_ride_id: rideId,
+        p_user_id: driverId,
+        p_reminder_kind: "driver_pre_ride",
+      },
+      {
+        p_ride_id: rideId,
+        p_user_id: parentId,
+        p_reminder_kind: "family_pre_ride",
+      },
+    ],
+  );
+});
+
+test("rideRemindersHandler releases failed or timed-out deliveries for subsequent retry", async () => {
+  const dueRows = [
+    {
+      ride_id: rideId,
+      user_id: driverId,
+      reminder_kind: "driver_pre_ride",
+      lead_minutes: 30,
+      starts_at: "2026-12-15T15:30:00Z",
+      timezone: "America/Denver",
+      pickup_summary: "Cedar Corner",
+      destination_summary: "North Fields",
+    },
+    {
+      ride_id: rideId,
+      user_id: parentId,
+      reminder_kind: "family_pre_ride",
+      lead_minutes: 60,
+      starts_at: "2026-12-15T15:30:00Z",
+      timezone: "America/Denver",
+      pickup_summary: "Cedar Corner",
+      destination_summary: "North Fields",
+    },
+  ];
+
+  const rpcCalls = [];
+  const handler = rideRemindersHandler({
+    supabaseUrl: "https://pool-db.example",
+    serviceRoleKey: "service-role-secret",
+    dispatchSecret: "cron-secret-token",
+    async fetcher(input, init) {
+      const url = new URL(input);
+      rpcCalls.push({ pathname: url.pathname, body: JSON.parse(init.body) });
+      if (url.pathname === "/rest/v1/rpc/ride_reminders_due") {
+        return Response.json(dueRows);
+      }
+      return Response.json(true);
+    },
+    async deliver(message) {
+      if (message.reminderKind === "driver_pre_ride") {
+        return { ok: false, status: 502 };
+      }
+      throw new Error("timeout");
+    },
+  });
+
+  const response = await handler(
+    new Request("https://pool-edge.example/ride-reminders", {
+      method: "POST",
+      headers: { authorization: "Bearer cron-secret-token" },
+    }),
+  );
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.claimed, 2);
+  assert.equal(data.delivered, 0);
+  assert.equal(data.failed, 2);
+  assert.deepEqual(
+    rpcCalls
+      .filter((c) => c.pathname === "/rest/v1/rpc/ride_reminder_release")
+      .map((c) => c.body),
+    [
+      {
+        p_ride_id: rideId,
+        p_user_id: driverId,
+        p_reminder_kind: "driver_pre_ride",
+      },
+      {
+        p_ride_id: rideId,
+        p_user_id: parentId,
+        p_reminder_kind: "family_pre_ride",
+      },
+    ],
+  );
+  assert.equal(
+    rpcCalls.some((c) => c.pathname === "/rest/v1/rpc/ride_reminder_delivered"),
+    false,
+  );
 });
 
 test("dispatchRideReminders invokes the ride-reminders edge function and checks workflow schedule", async () => {

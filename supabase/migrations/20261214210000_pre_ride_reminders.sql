@@ -12,6 +12,8 @@ create table pool_private.ride_reminder_dispatches (
   reminder_kind text not null check (reminder_kind in ('driver_pre_ride', 'family_pre_ride')),
   lead_minutes integer not null check (lead_minutes in (15, 30, 60)),
   claimed_at timestamptz not null default clock_timestamp(),
+  lease_expires_at timestamptz not null default clock_timestamp() + interval '2 minutes',
+  delivered_at timestamptz,
   primary key (ride_id, user_id, reminder_kind)
 );
 
@@ -285,6 +287,7 @@ begin
         where d.ride_id = c.ride_id
           and d.user_id = c.user_id
           and d.reminder_kind = c.reminder_kind
+          and (d.delivered_at is not null or d.lease_expires_at > p_now)
       )
     order by c.ride_id, c.user_id, c.reminder_kind
   ),
@@ -300,16 +303,23 @@ begin
       user_id,
       reminder_kind,
       lead_minutes,
-      claimed_at
+      claimed_at,
+      lease_expires_at
     )
     select
       l.ride_id,
       l.user_id,
       l.reminder_kind,
       l.lead_minutes,
-      p_now
+      p_now,
+      p_now + interval '2 minutes'
     from limited l
-    on conflict on constraint ride_reminder_dispatches_pkey do nothing
+    on conflict on constraint ride_reminder_dispatches_pkey do update
+      set lead_minutes = excluded.lead_minutes,
+          claimed_at = excluded.claimed_at,
+          lease_expires_at = excluded.lease_expires_at
+      where pool_private.ride_reminder_dispatches.delivered_at is null
+        and pool_private.ride_reminder_dispatches.lease_expires_at <= excluded.claimed_at
     returning
       pool_private.ride_reminder_dispatches.ride_id,
       pool_private.ride_reminder_dispatches.user_id,
@@ -353,6 +363,79 @@ language sql security invoker set search_path = '' as $$
   select * from pool_private.ride_reminders_due(p_now, p_limit)
 $$;
 
+create function pool_private.ride_reminder_delivered(
+  p_ride_id uuid,
+  p_user_id uuid,
+  p_reminder_kind text,
+  p_delivered_at timestamptz default clock_timestamp()
+) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_updated integer;
+begin
+  if p_ride_id is null
+    or p_user_id is null
+    or p_reminder_kind not in ('driver_pre_ride', 'family_pre_ride')
+    or p_delivered_at is null
+    or not isfinite(p_delivered_at) then
+    raise exception 'validation' using errcode = 'PT400';
+  end if;
+
+  update pool_private.ride_reminder_dispatches
+  set delivered_at = coalesce(delivered_at, p_delivered_at)
+  where ride_id = p_ride_id
+    and user_id = p_user_id
+    and reminder_kind = p_reminder_kind;
+
+  get diagnostics v_updated = row_count;
+  return v_updated > 0;
+end $$;
+
+create function public.ride_reminder_delivered(
+  p_ride_id uuid,
+  p_user_id uuid,
+  p_reminder_kind text,
+  p_delivered_at timestamptz default clock_timestamp()
+) returns boolean
+language sql security invoker set search_path = '' as $$
+  select pool_private.ride_reminder_delivered(p_ride_id, p_user_id, p_reminder_kind, p_delivered_at)
+$$;
+
+create function pool_private.ride_reminder_release(
+  p_ride_id uuid,
+  p_user_id uuid,
+  p_reminder_kind text
+) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_updated integer;
+begin
+  if p_ride_id is null
+    or p_user_id is null
+    or p_reminder_kind not in ('driver_pre_ride', 'family_pre_ride') then
+    raise exception 'validation' using errcode = 'PT400';
+  end if;
+
+  update pool_private.ride_reminder_dispatches
+  set lease_expires_at = claimed_at
+  where ride_id = p_ride_id
+    and user_id = p_user_id
+    and reminder_kind = p_reminder_kind
+    and delivered_at is null;
+
+  get diagnostics v_updated = row_count;
+  return v_updated > 0;
+end $$;
+
+create function public.ride_reminder_release(
+  p_ride_id uuid,
+  p_user_id uuid,
+  p_reminder_kind text
+) returns boolean
+language sql security invoker set search_path = '' as $$
+  select pool_private.ride_reminder_release(p_ride_id, p_user_id, p_reminder_kind)
+$$;
+
 revoke all on pool_private.ride_reminder_dispatches from public, anon, authenticated;
 
 revoke all on function
@@ -361,7 +444,11 @@ revoke all on function
   pool_private.save_notification_preferences(jsonb, integer, jsonb),
   public.save_notification_preferences(jsonb, integer, jsonb),
   pool_private.ride_reminders_due(timestamptz, integer),
-  public.ride_reminders_due(timestamptz, integer)
+  public.ride_reminders_due(timestamptz, integer),
+  pool_private.ride_reminder_delivered(uuid, uuid, text, timestamptz),
+  public.ride_reminder_delivered(uuid, uuid, text, timestamptz),
+  pool_private.ride_reminder_release(uuid, uuid, text),
+  public.ride_reminder_release(uuid, uuid, text)
 from public, anon, authenticated;
 
 grant execute on function
@@ -373,10 +460,14 @@ grant usage on schema pool_private to service_role;
 
 grant execute on function
   pool_private.ride_reminders_due(timestamptz, integer),
-  public.ride_reminders_due(timestamptz, integer)
+  public.ride_reminders_due(timestamptz, integer),
+  pool_private.ride_reminder_delivered(uuid, uuid, text, timestamptz),
+  public.ride_reminder_delivered(uuid, uuid, text, timestamptz),
+  pool_private.ride_reminder_release(uuid, uuid, text),
+  public.ride_reminder_release(uuid, uuid, text)
 to service_role;
 
 select cron.schedule('pool-ride-reminder-pruning', '42 4 * * *', $$
   delete from pool_private.ride_reminder_dispatches
-  where claimed_at <= clock_timestamp() - interval '30 days';
+  where coalesce(delivered_at, claimed_at) <= clock_timestamp() - interval '30 days';
 $$);
