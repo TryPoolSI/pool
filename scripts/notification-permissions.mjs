@@ -133,6 +133,7 @@ export async function notificationPermissionTests(status, sql) {
       "ride_reminders_due(timestamptz,integer)",
       "ride_reminder_delivered(uuid,uuid,text,timestamptz)",
       "ride_reminder_release(uuid,uuid,text)",
+      "claim_reminder_push_deliveries(uuid,uuid,text,integer)",
     ]) {
       assert.equal(
         sql(
@@ -152,6 +153,7 @@ export async function notificationPermissionTests(status, sql) {
     "ride_reminders_due(timestamptz,integer)",
     "ride_reminder_delivered(uuid,uuid,text,timestamptz)",
     "ride_reminder_release(uuid,uuid,text)",
+    "claim_reminder_push_deliveries(uuid,uuid,text,integer)",
   ]) {
     assert.equal(
       sql(
@@ -994,6 +996,41 @@ export async function notificationPermissionTests(status, sql) {
   assert.ok(
     sql("select command from cron.job where jobname='pool-ride-reminder-pruning'"),
   );
+
+  // The webhook uses a real current lease and the same device ledger as other
+  // push notifications. One transient failure must not resend a confirmed device.
+  const nearRide = await confirmed({
+    startAt: new Date(Date.now() + 25 * 60_000).toISOString(),
+    endAt: new Date(Date.now() + 85 * 60_000).toISOString(),
+  });
+  const devices = await Promise.all([1, 2].map(() => rpc(d.db, "register_push_device", {
+    p_platform: "ios", p_transport: "expo", p_device_label: "Reminder test",
+    p_expo_token: `ExponentPushToken[${crypto.randomUUID().replace(/-/g, "")}]`,
+  })));
+  const reminderArgs = {
+    p_ride_id: nearRide.ride, p_user_id: d.id, p_reminder_kind: "driver_pre_ride",
+  };
+  await denied(d.db, "claim_reminder_push_deliveries", reminderArgs);
+  await denied(serviceClient, "claim_reminder_push_deliveries", reminderArgs, "PT409");
+  await rpc(serviceClient, "ride_reminders_due");
+  const deviceClaim = await rpc(serviceClient, "claim_reminder_push_deliveries", reminderArgs);
+  assert.equal(deviceClaim.pending, 2);
+  assert.deepEqual(deviceClaim.deliveries.map(item => item.device_id).sort(), devices.map(device => device.id).sort());
+  assert.deepEqual((await rpc(serviceClient, "claim_reminder_push_deliveries", reminderArgs)).deliveries, []);
+  const [sent, retry] = deviceClaim.deliveries;
+  assert.equal(sent.payload.kind, "driver_pre_ride");
+  assert.equal("pickup" in sent.payload, false);
+  await rpc(serviceClient, "record_push_outcome", { p_outcomes: [
+    { device_id: sent.device_id, status: "delivered", delivered_keys: [sent.dedupe_key], retry_keys: [] },
+    { device_id: retry.device_id, status: "transient_error", delivered_keys: [], retry_keys: [retry.dedupe_key] },
+  ] });
+  const retryClaim = await rpc(serviceClient, "claim_reminder_push_deliveries", reminderArgs);
+  assert.equal(retryClaim.pending, 1);
+  assert.deepEqual(retryClaim.deliveries.map(item => item.device_id), [retry.device_id]);
+  await rpc(serviceClient, "record_push_outcome", { p_outcomes: [
+    { device_id: retry.device_id, status: "delivered", delivered_keys: [retry.dedupe_key], retry_keys: [] },
+  ] });
+  assert.deepEqual(await rpc(serviceClient, "claim_reminder_push_deliveries", reminderArgs), { pending: 0, deliveries: [] });
 
   console.log(
     "Notifications real sessions passed: actor scope, upgrade defaults, live responsibilities, Home, coarse releases, invitations beyond 100, keyset, reads, expiry, concurrent settings and pre-ride reminders.",

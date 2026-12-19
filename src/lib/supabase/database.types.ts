@@ -906,6 +906,9 @@ isOneToOne: false
 "claim_push_deliveries":
 { Args: { "p_limit"?: number }; Returns: Json
                            },
+"claim_reminder_push_deliveries":
+{ Args: { "p_limit"?: number,"p_reminder_kind": string,"p_ride_id": string,"p_user_id": string }; Returns: Json
+                           },
 "confirm_handoff":
 { Args: { "p_child_id": string,"p_request_id": string,"p_revision": number,"p_ride_id": string,"p_version": number }; Returns: string
                            },

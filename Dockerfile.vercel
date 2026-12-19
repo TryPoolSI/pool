@@ -18,6 +18,7 @@ FROM dependencies AS build
 # by row-level security. Pass --build-arg to override (CI smoke does).
 ARG EXPO_PUBLIC_SUPABASE_URL=https://eeldfdmouvchfjgzbbmb.supabase.co
 ARG EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_mhB40AE5q_VAwGh-4Je3EQ_bvFGXKQf
+ARG EXPO_PUBLIC_WEB_PUSH_VAPID_KEY=BB8B9PREJpm2Vp1tWq329Iu5ACgJkIWer0iJC-WRuym9_fMpAv5SMCczA0nTJ3QadnZsVFJBSZir-mfy8jsE7yM
 ENV NODE_ENV=production
 COPY . .
 RUN test -n "$EXPO_PUBLIC_SUPABASE_URL" && test -n "$EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY" && npm run build

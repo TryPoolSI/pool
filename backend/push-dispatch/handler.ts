@@ -47,6 +47,8 @@ const outcomePriority: Record<PushOutcomeStatus, number> = {
   invalid_token: 3,
 };
 
+const UUID_PATTERN = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
 export function pushDispatchHandler({
   supabaseUrl,
   serviceRoleKey,
@@ -74,9 +76,10 @@ export function pushDispatchHandler({
     }
 
     let limit = 100;
+    let reminder: { p_ride_id: string; p_user_id: string; p_reminder_kind: string } | undefined;
     const rawBody = (await request.text()).trim();
     if (rawBody) {
-      let parsed: { limit?: unknown } | null = null;
+      let parsed: { limit?: unknown; rideId?: unknown; userId?: unknown; reminderKind?: unknown } | null = null;
       try {
         parsed = JSON.parse(rawBody);
       } catch {
@@ -96,6 +99,20 @@ export function pushDispatchHandler({
         }
         limit = parsed.limit;
       }
+      if (parsed.reminderKind !== undefined) {
+        if (
+          (parsed.reminderKind !== "driver_pre_ride" && parsed.reminderKind !== "family_pre_ride") ||
+          typeof parsed.rideId !== "string" || !UUID_PATTERN.test(parsed.rideId) ||
+          typeof parsed.userId !== "string" || !UUID_PATTERN.test(parsed.userId)
+        ) {
+          return json({ error: "invalid_reminder" }, 400);
+        }
+        reminder = {
+          p_ride_id: parsed.rideId,
+          p_user_id: parsed.userId,
+          p_reminder_kind: parsed.reminderKind,
+        };
+      }
     }
 
     const rpcHeaders = {
@@ -106,11 +123,11 @@ export function pushDispatchHandler({
 
     try {
       const claimResponse = await fetcher(
-        `${supabaseUrl}/rest/v1/rpc/claim_push_deliveries`,
+        `${supabaseUrl}/rest/v1/rpc/${reminder ? "claim_reminder_push_deliveries" : "claim_push_deliveries"}`,
         {
           method: "POST",
           headers: rpcHeaders,
-          body: JSON.stringify({ p_limit: limit }),
+          body: JSON.stringify({ p_limit: limit, ...reminder }),
           signal: AbortSignal.timeout(8_000),
           redirect: "error",
         },
@@ -118,7 +135,15 @@ export function pushDispatchHandler({
       if (!claimResponse.ok) {
         return json({ error: "push_dispatch_unavailable" }, 503);
       }
-      const claimed = (await claimResponse.json()) as ClaimedDelivery[];
+      const result = await claimResponse.json();
+      const claimed = (reminder ? result?.deliveries : result) as ClaimedDelivery[];
+      const pending = reminder ? result?.pending : undefined;
+      if (reminder && (!Array.isArray(claimed) || !Number.isInteger(pending) || pending < claimed.length)) {
+        return json({ error: "reminder_claim_unavailable" }, 503);
+      }
+      if (reminder && pending > 0 && claimed.length === 0) {
+        return json({ error: "reminder_delivery_pending" }, 503);
+      }
       if (!Array.isArray(claimed) || claimed.length === 0) {
         return json({
           claimed: 0,
@@ -218,6 +243,11 @@ export function pushDispatchHandler({
         if (!recordResponse.ok) {
           return json({ error: "push_outcome_unavailable" }, 503);
         }
+      }
+
+      if (reminder && (claimed.length < pending || transientErrors > 0 || skipped > 0 ||
+        delivered + invalidTokens !== claimed.length)) {
+        return json({ error: "reminder_delivery_pending" }, 503);
       }
 
       return json({
