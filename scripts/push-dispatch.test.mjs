@@ -129,6 +129,63 @@ test("pushDispatchHandler rejects unconfigured secrets, bad auth, invalid limits
   assert.equal((await handler(makeRequest({ body: { limit: 201 } }))).status, 400);
 });
 
+test("reminder webhook uses its own claim and only acknowledges a completed batch", async () => {
+  const userId = "11111111-1111-4111-8111-111111111111";
+  const reminder = { rideId, userId, reminderKind: "driver_pre_ride" };
+  const key = `reminder:${rideId}:${userId}:driver_pre_ride`;
+  const item = {
+    device_id: deviceExpoId, platform: "ios", transport: "expo",
+    expo_token: "ExponentPushToken[test123456]", dedupe_key: key,
+    kind: "update", topic: "ride_reminders",
+    payload: { ride_id: rideId, kind: "driver_pre_ride", minutes: 25,
+      pickup_summary: "Library", destination_summary: "Fields" },
+  };
+  let pending = 1;
+  let deliveries = [item];
+  let succeeds = true;
+  let recorded;
+  const handler = pushDispatchHandler({
+    supabaseUrl: "https://pool-db.example",
+    serviceRoleKey: "service-role-key",
+    dispatchSecret: "test-dispatch-secret",
+    fetcher: async (input, init) => {
+      const url = new URL(input);
+      if (url.pathname.endsWith("/claim_reminder_push_deliveries")) {
+        assert.deepEqual(JSON.parse(init.body), {
+          p_limit: 100, p_ride_id: rideId, p_user_id: userId, p_reminder_kind: "driver_pre_ride",
+        });
+        return Response.json({ pending, deliveries });
+      }
+      if (url.pathname.endsWith("/record_push_outcome")) {
+        recorded = JSON.parse(init.body).p_outcomes;
+        return Response.json(1);
+      }
+      if (url.hostname === "exp.host") {
+        const [message] = JSON.parse(init.body);
+        assert.equal(message.title, "You're driving in 25 min");
+        assert.equal(message.body, "Library → Fields");
+        assert.equal(message.data.path, `/app/rides/${rideId}`);
+        return Response.json({ data: [{ status: succeeds ? "ok" : "error" }] });
+      }
+      assert.fail(`Unexpected URL: ${input}`);
+    },
+  });
+
+  assert.equal((await handler(makeRequest({ body: { ...reminder, userId: "invalid" } }))).status, 400);
+  assert.equal((await handler(makeRequest({ body: reminder }))).status, 200);
+  assert.deepEqual(recorded[0].delivered_keys, [key]);
+  succeeds = false;
+  assert.equal((await handler(makeRequest({ body: reminder }))).status, 503);
+  assert.deepEqual(recorded[0].retry_keys, [key]);
+  pending = 2;
+  succeeds = true;
+  assert.equal((await handler(makeRequest({ body: reminder }))).status, 503);
+  deliveries = [];
+  assert.equal((await handler(makeRequest({ body: reminder }))).status, 503);
+  pending = 0;
+  assert.equal((await handler(makeRequest({ body: reminder }))).status, 200);
+});
+
 test("pushDispatchHandler batches Expo sends, handles DeviceNotRegistered, and skips Web Push without VAPID", async () => {
   const rpcCalls = [];
   const expoCalls = [];

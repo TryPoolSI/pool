@@ -65,6 +65,14 @@ function updateTitle(payload: Record<string, unknown>): string {
   const invitationKind = payload.invitation_kind === "circle" ? "circle" : "family";
 
   switch (kind) {
+    case "driver_pre_ride":
+    case "family_pre_ride": {
+      const minutes = typeof payload.minutes === "number" && Number.isFinite(payload.minutes)
+        ? Math.max(1, Math.round(payload.minutes))
+        : undefined;
+      const title = kind === "driver_pre_ride" ? "You're driving" : "Your carpool starts";
+      return minutes === undefined ? `${title} soon` : `${title} in ${minutes} min`;
+    }
     case "ride_cancelled":
       return "The ride was cancelled";
     case "driver_set":

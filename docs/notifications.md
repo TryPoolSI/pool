@@ -78,5 +78,7 @@ Confirmed drivers default to a 30-minute pre-ride reminder, and adults in joined
    npx supabase functions deploy ride-reminders --no-verify-jwt --workdir "$pool_reminders_stage" --project-ref "$pool_project_ref" --use-api
    ```
 
-3. Set the Edge Function secrets `REMINDER_DISPATCH_SECRET`, `REMINDER_WEBHOOK_URL` and (if required by the delivery gateway) `REMINDER_WEBHOOK_TOKEN`.
-4. Enable recurring 5-minute dispatch in `.github/workflows/ride-reminders.yml` by setting `REMINDER_DISPATCH_ENABLED=true`, `PRODUCTION_SUPABASE_URL` and `REMINDER_DISPATCH_SECRET` in the `production` GitHub Actions environment.
+3. Set the Edge Function secrets `REMINDER_DISPATCH_SECRET`, `REMINDER_WEBHOOK_URL` and `REMINDER_WEBHOOK_TOKEN`. Pool can use its own `push-dispatch` URL as the webhook and the existing `PUSH_DISPATCH_SECRET` as its token. The webhook claims only devices belonging to the eligible recipient and reuses the push delivery ledger, so a retry does not resend an already confirmed device.
+4. Schedule `push-dispatch` every minute and `ride-reminders` every five minutes using Supabase Cron and encrypted Vault credentials, or use the GitHub Actions reminder workflow by setting `REMINDER_DISPATCH_ENABLED=true`, `PRODUCTION_SUPABASE_URL` and `REMINDER_DISPATCH_SECRET` in the `production` GitHub Actions environment. The webhook and delivery RPC must be deployed before scheduling reminders.
+
+The production web build uses the public VAPID key in `Dockerfile.vercel`. Deployments that override it must use the matching public key for their configured server-side VAPID pair.
