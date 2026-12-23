@@ -1022,6 +1022,48 @@ isOneToOne: false
 "mark_notifications_read":
 { Args: { "p_keys"?: (string)[],"p_snapshot"?: string }; Returns: undefined
                            },
+"mcp_approve_authorization":
+{ Args: { "p_adult_confirmed"?: boolean,"p_circle_bindings": Json,"p_expires_in_days"?: number,"p_family_period_id": string,"p_request_token": string }; Returns: Json
+                           },
+"mcp_connections_overview":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"mcp_consent_context":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"mcp_create_auth_request":
+{ Args: { "p_client_id": string,"p_code_challenge": string,"p_code_challenge_method": string,"p_redirect_uri": string,"p_resource": string,"p_scope": string,"p_state"?: string }; Returns: Json
+                           },
+"mcp_deny_authorization":
+{ Args: { "p_request_token": string }; Returns: Json
+                           },
+"mcp_oauth_exchange_code":
+{ Args: { "p_client_id": string,"p_code_digest": string,"p_code_verifier": string,"p_redirect_uri": string,"p_resource"?: string }; Returns: Json
+                           },
+"mcp_pending_authorization":
+{ Args: { "p_request_token": string }; Returns: Json
+                           },
+"mcp_register_oauth_client":
+{ Args: { "p_client_name": string,"p_grant_types"?: (string)[],"p_redirect_uris": (string)[],"p_response_types"?: (string)[],"p_scope"?: string,"p_token_endpoint_auth_method"?: string }; Returns: Json
+                           },
+"mcp_revoke_all_connections":
+{ Args: { "p_reason"?: string }; Returns: Json
+                           },
+"mcp_revoke_connection":
+{ Args: { "p_grant_id": string,"p_reason"?: string }; Returns: Json
+                           },
+"mcp_revoke_token_by_digest":
+{ Args: { "p_reason"?: string,"p_token_digest": string }; Returns: Json
+                           },
+"mcp_runtime_status":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"mcp_schedule_for_token":
+{ Args: { "p_expected_resource"?: string,"p_limit"?: number,"p_role"?: string,"p_token_digest": string,"p_window_days"?: number,"p_window_start"?: string }; Returns: Json
+                           },
+"mcp_validate_token_by_digest":
+{ Args: { "p_expected_resource": string,"p_token_digest": string }; Returns: Json
+                           },
 "my_handoff_replans":
 { Args: { "p_after_id"?: string,"p_limit"?: number }; Returns: {
               "circle_id": string,"destination_summary": string,"direction": string,"ends_at": string,"pickup_summary": string,"revision": number,"ride_id": string,"starts_at": string,"timezone": string
@@ -1218,6 +1260,9 @@ isOneToOne: false
 { Args: { "p_available": boolean,"p_circle_id": string,"p_family_id": string,"p_impact"?: string,"p_version": number }; Returns: {
               "available": boolean,"version": number
             }[]
+                           },
+"set_mcp_kill_switch":
+{ Args: { "p_active": boolean,"p_canonical_resource"?: string,"p_reason"?: string }; Returns: Json
                            },
 "set_own_ride_riders":
 { Args: { "p_child_ids": (string)[],"p_family_id": string,"p_revision": number,"p_ride_id": string }; Returns: number

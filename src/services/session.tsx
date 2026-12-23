@@ -19,11 +19,15 @@ import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { verifiedUser } from "@/lib/auth/identity";
 import { queryClient } from "./cache";
-import { sessionEndReason, type SessionEndReason } from "./session-end";
+import {
+  sessionEndReason,
+  subscribeSessionEnd,
+  type PendingSessionEndReason,
+} from "./session-end";
 type SessionState = {
   user: User | null;
   ready: boolean;
-  ended?: SessionEndReason;
+  ended?: PendingSessionEndReason;
   error?: string;
   retry: () => void;
 };
@@ -35,7 +39,7 @@ const Session = createContext<SessionState>({
 export const useSession = () => useContext(Session);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const completedEnd = useRef<SessionEndReason | undefined>(undefined);
+  const completedEnd = useRef<PendingSessionEndReason | undefined>(undefined);
   const verifier = useRef<() => Promise<void>>(async () => {});
   const retry = useCallback(() => {
     void verifier.current();
@@ -95,6 +99,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     verifier.current = verify;
     void verify();
+    const unsubscribeSessionEnd = subscribeSessionEnd((resolved) => {
+      if (completedEnd.current !== "password-reset-pending") return;
+      completedEnd.current = resolved;
+      if (alive) {
+        setState((previous) =>
+          previous.ended === "password-reset-pending"
+            ? { ...previous, ended: resolved }
+            : previous,
+        );
+      }
+    });
     const { data } = client.auth.onAuthStateChange((event, session) => {
       // Capture the completed explicit action while Supabase emits SIGNED_OUT.
       // The command and protected route must agree on the final destination.
@@ -130,6 +145,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
       verifier.current = async () => {};
+      unsubscribeSessionEnd();
       data.subscription.unsubscribe();
       subscription.remove();
       stopNetwork();

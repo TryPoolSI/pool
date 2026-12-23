@@ -14,7 +14,7 @@ export default function AppLayout() {
   const pathname = usePathname();
   const params = useGlobalSearchParams();
   if (error) return <SessionProblem />;
-  if (!ready)
+  if (!ready || (!user && ended === "password-reset-pending"))
     return <Loading />;
   if (!user && ended === "switch-account")
     return <Redirect href={INVITATION_SIGN_IN} />;

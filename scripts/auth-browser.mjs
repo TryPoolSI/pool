@@ -1,5 +1,6 @@
+import { Buffer } from "node:buffer";
 import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import {
   mkdtempSync,
   mkdirSync,
@@ -46,6 +47,7 @@ import { drivingBalancePermissionTests } from "./driving-balance-permissions.mjs
 import { rideCheckinPermissionTests } from "./ride-checkins-permissions.mjs";
 import { rideStopsPermissionTests } from "./ride-stops-permissions.mjs";
 import { calendarSyncPermissionTests } from "./calendar-sync-permissions.mjs";
+import { mcpSchedulePermissionTests } from "./mcp-schedule-permissions.mjs";
 
 // No external URL/key options: this command can only use the fresh CLI project
 // it owns, on ports distinct from the developer's existing pool backend.
@@ -96,6 +98,7 @@ writeFileSync(join(directory, "supabase/config.toml"), config);
 
 let activeChild;
 let appServer;
+let mcpServer;
 let backendAttempted = false;
 let cleanupPromise;
 let interrupted = false;
@@ -128,9 +131,10 @@ function cleanup() {
   return cleanupPromise;
 }
 async function cleanupResources() {
-  const [commandStopped, serverStopped] = await Promise.all([
+  const [commandStopped, serverStopped, mcpStopped] = await Promise.all([
     stopChild(activeChild, "SIGINT"),
     stopChild(appServer, "SIGTERM"),
+    stopChild(mcpServer, "SIGTERM"),
   ]);
   let stopped = !backendAttempted;
   try {
@@ -151,7 +155,7 @@ async function cleanupResources() {
   } catch {
     /* CLI may have removed it. */
   }
-  if (!commandStopped || !serverStopped) {
+  if (!commandStopped || !serverStopped || !mcpStopped) {
     console.error(
       `Disposable Auth child shutdown timed out; retain ${directory}.`,
     );
@@ -458,6 +462,64 @@ try {
   await practiceHandoffPermissionTests(status, sql);
   await drivingBalancePermissionTests(status, sql);
   await calendarSyncPermissionTests(status, sql);
+  function readJwtSecret() {
+    if (typeof status.JWT_SECRET === "string" && status.JWT_SECRET.trim()) {
+      return status.JWT_SECRET.trim();
+    }
+    const envOutput = execFileSync(
+      "docker",
+      [
+        "inspect",
+        `supabase_rest_${project}`,
+        "--format",
+        "{{range .Config.Env}}{{println .}}{{end}}",
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    const line = envOutput
+      .split("\n")
+      .find((entry) => entry.startsWith("PGRST_JWT_SECRET="));
+    const value = line?.slice("PGRST_JWT_SECRET=".length).trim();
+    if (!value) {
+      throw new Error("Could not read disposable PostgREST JWT configuration");
+    }
+    return value;
+  }
+  function mintRuntimeDbJwt(secretOrJwks, ttlSeconds = 3600) {
+    let keyBytes;
+    if (secretOrJwks.startsWith("{")) {
+      const parsed = JSON.parse(secretOrJwks);
+      const keys = Array.isArray(parsed.keys) ? parsed.keys : [parsed];
+      const oct = keys.find(
+        (key) => key?.kty === "oct" && typeof key.k === "string",
+      );
+      if (!oct) {
+        throw new Error("Disposable PostgREST JWKS has no symmetric oct key");
+      }
+      keyBytes = Buffer.from(oct.k, "base64url");
+    } else {
+      keyBytes = Buffer.from(secretOrJwks, "utf8");
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const header = Buffer.from(
+      JSON.stringify({ alg: "HS256", typ: "JWT" }),
+    ).toString("base64url");
+    const payload = Buffer.from(
+      JSON.stringify({
+        role: "pool_mcp_runtime",
+        iss: "pool-local-test",
+        sub: "pool-mcp-runtime",
+        iat: nowSec,
+        exp: nowSec + ttlSeconds,
+      }),
+    ).toString("base64url");
+    const signature = createHmac("sha256", keyBytes)
+      .update(`${header}.${payload}`)
+      .digest("base64url");
+    return `${header}.${payload}.${signature}`;
+  }
+  const runtimeDbJwt = mintRuntimeDbJwt(readJwtSecret(), 3600);
+  await mcpSchedulePermissionTests(status, sql, runtimeDbJwt);
   await migrationDatabaseTests(status, sql);
   console.log(
     `${focusedBrowser ? "R2 upgrade" : "Clean and upgraded SQL schemas"}, generated types and real-session permissions passed.`,
@@ -469,6 +531,55 @@ try {
     await cleanup();
     process.exit(process.exitCode || 0);
   }
+  const mcpPort = await new Promise((resolvePort, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      probe.close(() => resolvePort(address.port));
+    });
+  });
+  const mcpOrigin = `http://127.0.0.1:${mcpPort}`;
+  // Enable pilot flag with canonical resource for the browser E2E journey after DB permission tests confirmed default-disabled.
+  sql(`select public.set_mcp_kill_switch(false, '', '${mcpOrigin}/mcp');`);
+  // Launch the isolated MCP server with strictly allowlisted env vars (no service_role or DB URL).
+  mcpServer = spawn(process.execPath, ["backend/mcp-schedule/server.ts"], {
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: process.env.HOME ?? "",
+      MCP_HOST: "127.0.0.1",
+      MCP_PORT: String(mcpPort),
+      MCP_DATA_MODE: "supabase",
+      MCP_KILL_SWITCH: "false",
+      MCP_PUBLIC_ORIGIN: mcpOrigin,
+      APP_ORIGIN: "http://localhost:3100",
+      SUPABASE_URL: status.API_URL,
+      SUPABASE_PUBLISHABLE_KEY: status.PUBLISHABLE_KEY || status.ANON_KEY,
+      MCP_RUNTIME_DB_JWT: runtimeDbJwt,
+    },
+    stdio: "inherit",
+  });
+  let mcpStartupError;
+  mcpServer.on("error", (error) => {
+    mcpStartupError = error;
+  });
+  let mcpReady = false;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    if (mcpStartupError || mcpServer.exitCode !== null)
+      throw new Error("Isolated MCP test server failed to start");
+    try {
+      const response = await fetch(`${mcpOrigin}/health`, {
+        signal: AbortSignal.timeout(1000),
+      });
+      mcpReady = response.ok;
+    } catch {
+      /* Server startup. */
+    }
+    if (mcpReady) break;
+    await new Promise((resolveReady) => setTimeout(resolveReady, 250));
+  }
+  if (!mcpReady) throw new Error("Isolated MCP test server did not become ready");
+
   const webDirectory = resolve(directory, "web-dist");
   const env = {
     ...process.env,
@@ -483,6 +594,7 @@ try {
     SUPABASE_INTERNAL_URL: "",
     SUPABASE_SERVICE_ROLE_KEY: "",
     SUPABASE_SECRET_KEY: "",
+    MCP_TEST_ORIGIN: mcpOrigin,
     AUTH_TEST_DISPOSABLE: "1",
     AUTH_TEST_OUTPUT_DIR: join(directory, "browser-results"),
     PORT: "3100",
@@ -579,6 +691,8 @@ try {
                                   ? ["tests/auth/ride-stops.spec.mjs"]
                                   : process.argv.includes("--calendar-only")
                                     ? ["tests/auth/calendar-sync.spec.mjs"]
+                                    : process.argv.includes("--connected-agents-only")
+                                      ? ["tests/auth/connected-agents.spec.mjs"]
                                     : process.argv.includes("--series-only")
                                       ? ["tests/auth/ride-series.spec.mjs"]
                                       : process.argv.includes("--notifications-only")
