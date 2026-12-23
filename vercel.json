@@ -3,5 +3,20 @@
   "git": {
     "deploymentEnabled": true
   },
-  "ignoreCommand": "test \"$VERCEL_GIT_COMMIT_REF\" != \"main\""
+  "ignoreCommand": "test \"$VERCEL_GIT_COMMIT_REF\" != \"main\"",
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'none'"
+        }
+      ]
+    }
+  ]
 }

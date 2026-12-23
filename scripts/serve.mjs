@@ -20,6 +20,8 @@ export function appServer({ directory = "dist" } = {}) {
   return createServer(async (request, response) => {
     response.setHeader("Referrer-Policy", "strict-origin");
     response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("X-Frame-Options", "DENY");
+    response.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
     response.setHeader(
       "Cache-Control",
       "private, no-cache, no-store, must-revalidate, max-age=0",

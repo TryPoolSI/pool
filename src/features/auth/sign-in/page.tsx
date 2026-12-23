@@ -10,6 +10,7 @@ import {
   appReturnPath,
   INVITATIONS_PATH,
   INVITATION_SIGN_UP,
+  signInMessage,
 } from "@/lib/auth/paths";
 import { usePendingInvitationKind } from "../use-pending-invitation";
 import { PasteInvitation } from "./paste-invitation";
@@ -34,6 +35,7 @@ export default function SignIn() {
   const params = useLocalSearchParams<{ next?: string; message?: string }>();
   const { error } = useSession();
   const pendingKind = usePendingInvitationKind();
+  const message = signInMessage(params.message);
   const next =
     params.next === undefined ? undefined : appReturnPath(params.next);
   const joining = next === INVITATIONS_PATH;
@@ -41,15 +43,29 @@ export default function SignIn() {
   return (
     <>
       <UI.Heading1>Sign in to Pool</UI.Heading1>
-      {params.message === "signed-out" && (
+      {message === "signed-out" && (
         <UI.Paragraph role="status">You’re signed out.</UI.Paragraph>
       )}
-      {params.message === "password-updated" && (
+      {message === "password-updated" && (
         <UI.Paragraph role="status">
           Password saved. Sign in with your new password.
         </UI.Paragraph>
       )}
-      {params.message === "email-confirmed" && <EmailConfirmed />}
+      {message === "password-updated-agents-unconfirmed" && (
+        <UI.Paragraph role="alert">
+          Password saved, but Pool couldn’t confirm that connected agents were
+          disconnected. Sign in with your new password and check Account →
+          Connected agents.
+        </UI.Paragraph>
+      )}
+      {message === "password-updated-signout-unconfirmed" && (
+        <UI.Paragraph role="alert">
+          Password saved and this device signed out, but Pool couldn’t confirm
+          that other sessions or connected agents were signed out. Sign in with
+          your new password and check Account → Connected agents.
+        </UI.Paragraph>
+      )}
+      {message === "email-confirmed" && <EmailConfirmed />}
       {joining && (
         <UI.Paragraph>
           {pendingKind === "shareable"
@@ -60,7 +76,7 @@ export default function SignIn() {
       <AuthForm
         mode="sign-in"
         next={next}
-        resumeInvitation={params.message === "email-confirmed"}
+        resumeInvitation={message === "email-confirmed"}
       />
       <PasteInvitation />
       <UI.Nav aria-label="Account help">

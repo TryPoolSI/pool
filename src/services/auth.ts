@@ -2,10 +2,27 @@ import { isAuthRetryableFetchError, type AuthError } from "@supabase/supabase-js
 import { Fields } from "./fields";
 import { invitationParts, pendingInvitation } from "./invitation-link";
 import { revokeCurrentDevicePushOnSignOut } from "./push-device";
-import { beginSessionEnd } from "./session-end";
+import {
+  clearPendingRecoveryIdentity,
+  setPendingRecoveryIdentity,
+} from "./recovery-context";
+import {
+  beginPendingSessionEnd,
+  beginSessionEnd,
+  type SessionEndReason,
+} from "./session-end";
 
 import { redirect } from "@/lib/navigation";
-import { createClient, createEmailActionClient, createEmailUpdateClient } from "@/lib/supabase/client";
+import {
+  createClient,
+  createEmailActionClient,
+  createEmailUpdateClient,
+  createRecoveryClient,
+} from "@/lib/supabase/client";
+import {
+  clearMatchingLocalSession,
+  sessionMatchesUser,
+} from "@/lib/supabase/shared-storage";
 import { isConfirmedEmailUser, verifiedUser } from "@/lib/auth/identity";
 import { appReturnPath, emailLinkType, validTokenHash, INVITATIONS_PATH, INVITATION_SIGN_IN } from "@/lib/auth/paths";
 
@@ -43,6 +60,7 @@ const rateLimited = (error: AuthError) =>
   error.code === "over_request_rate_limit";
 
 export async function signIn(_: AuthState, data: Fields): Promise<AuthState> {
+  clearPendingRecoveryIdentity();
   const email = emailAddress(data);
   const password = field(data, "password");
   if (!validEmail(email) || !password || password.length > 128)
@@ -148,9 +166,120 @@ export async function requestRecovery(
   };
 }
 
+export const RESET_PASSWORD_REVOCATION_TIMEOUT_MS = 5_000;
+
+async function confirmRecoveryRevocation(
+  client: Awaited<ReturnType<typeof createClient>>,
+  accessToken: string,
+  timeoutMs = RESET_PASSWORD_REVOCATION_TIMEOUT_MS,
+): Promise<boolean> {
+  if (typeof client.rpc !== "function") {
+    return false;
+  }
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadlinePromise = new Promise<{ kind: "timeout" }>((resolve) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+      resolve({ kind: "timeout" });
+    }, timeoutMs);
+  });
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (timedOut) {
+        break;
+      }
+      try {
+        const rawBuilder = client.rpc("mcp_revoke_all_connections", {
+          p_reason: "account_recovery",
+        });
+        const authedBuilder =
+          rawBuilder &&
+          typeof rawBuilder === "object" &&
+          "setHeader" in rawBuilder &&
+          typeof rawBuilder.setHeader === "function"
+            ? rawBuilder.setHeader("Authorization", `Bearer ${accessToken}`)
+            : rawBuilder;
+        const request =
+          authedBuilder &&
+          typeof authedBuilder === "object" &&
+          "abortSignal" in authedBuilder &&
+          typeof authedBuilder.abortSignal === "function"
+            ? authedBuilder.abortSignal(controller.signal)
+            : authedBuilder;
+        const settled = Promise.resolve(request).then(
+          (res) => ({ kind: "rpc" as const, res }),
+          () => ({ kind: "error" as const }),
+        );
+        const outcome = await Promise.race([settled, deadlinePromise]);
+        if (outcome.kind === "timeout") {
+          break;
+        }
+        if (outcome.kind === "rpc" && !outcome.res?.error) {
+          return true;
+        }
+      } catch {
+        /* Retry once before surfacing unconfirmed revocation. */
+      }
+    }
+    return false;
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+async function confirmGlobalRecoverySignOut(
+  recoveryClient: ReturnType<typeof createRecoveryClient>,
+  recoveryAccessToken: string,
+): Promise<unknown> {
+  const admin = recoveryClient.auth.admin as
+    | {
+        signOut?: (
+          jwt: string,
+          scope?: "global" | "local" | "others",
+        ) => Promise<{ error: AuthError | null }>;
+      }
+    | undefined;
+  if (typeof admin?.signOut === "function") {
+    const { error } = await admin.signOut(recoveryAccessToken, "global");
+    return error ?? null;
+  }
+
+  const internalAuth = recoveryClient.auth as unknown as {
+    url?: string;
+    headers?: Record<string, string>;
+    fetch?: typeof fetch;
+  };
+  if (
+    typeof internalAuth.url === "string" &&
+    typeof internalAuth.fetch === "function"
+  ) {
+    const endpoint = `${internalAuth.url.replace(/\/+$/, "")}/logout?scope=global`;
+    const response = await internalAuth.fetch(endpoint, {
+      method: "POST",
+      headers: {
+        ...(internalAuth.headers ?? {}),
+        Authorization: `Bearer ${recoveryAccessToken}`,
+      },
+    });
+    if (!response.ok) {
+      return new Error(`Global logout rejected with HTTP ${response.status}`);
+    }
+    return null;
+  }
+
+  const { error } = await recoveryClient.auth.signOut({ scope: "global" });
+  return error ?? null;
+}
+
 export async function resetPassword(
   _: AuthState,
   data: Fields,
+  options?: { revocationTimeoutMs?: number; expectedUserId?: string },
 ): Promise<AuthState> {
   const password = field(data, "password");
   if (!validPassword(password))
@@ -164,24 +293,158 @@ export async function resetPassword(
     return {
       error: "Those passwords don’t match. Type the same one in both fields.",
     };
+
+  const expectedUserId =
+    options?.expectedUserId?.trim() || field(data, "expected_user_id").trim();
+  if (!expectedUserId) {
+    clearPendingRecoveryIdentity();
+    return {
+      error:
+        "Your password reset session is no longer valid. Open a new password reset link to try again.",
+    };
+  }
+
+  const accountChangedError =
+    "Your signed-in account changed before your password was saved. Sign in to the right account or request a new password reset link.";
+
   const client = await createClient();
-  if (!(await verifiedUser(client))) redirect("/auth/error");
-  const { error } = await client.auth.updateUser({ password });
-  if (error)
+  const {
+    data: { session: initialSession },
+  } = await client.auth.getSession();
+  if (!initialSession?.access_token || !initialSession.refresh_token) {
+    clearPendingRecoveryIdentity();
+    redirect("/auth/error");
+  }
+  if (!sessionMatchesUser(initialSession, expectedUserId)) {
+    clearPendingRecoveryIdentity();
+    return { error: accountChangedError };
+  }
+
+  // Bind the entire recovery flow (password update, revocation confirmation,
+  // and global logout) to an isolated client pinned to the verified recovery
+  // session so another tab switching accounts cannot be touched.
+  const recoveryClient = createRecoveryClient();
+  let recoveryUserId: string;
+  let revocationConfirmed = false;
+  let globalSignOutError: unknown = null;
+  try {
+    const {
+      data: { user: verifiedRecoveryUser, session: recoverySession },
+      error: sessionError,
+    } = await recoveryClient.auth.setSession({
+      access_token: initialSession.access_token,
+      refresh_token: initialSession.refresh_token,
+    });
+    if (
+      verifiedRecoveryUser?.id &&
+      verifiedRecoveryUser.id !== expectedUserId
+    ) {
+      clearPendingRecoveryIdentity();
+      return { error: accountChangedError };
+    }
+    if (sessionError || !isConfirmedEmailUser(verifiedRecoveryUser)) {
+      clearPendingRecoveryIdentity();
+      redirect("/auth/error");
+    }
+    const recoveryAccessToken =
+      recoverySession?.access_token ?? initialSession.access_token;
+
+    const {
+      data: { user: serverVerifiedUser },
+      error: userError,
+    } = await recoveryClient.auth.getUser(recoveryAccessToken);
+    if (serverVerifiedUser?.id && serverVerifiedUser.id !== expectedUserId) {
+      clearPendingRecoveryIdentity();
+      return { error: accountChangedError };
+    }
+    if (userError || !isConfirmedEmailUser(serverVerifiedUser)) {
+      clearPendingRecoveryIdentity();
+      redirect("/auth/error");
+    }
+    recoveryUserId = serverVerifiedUser.id;
+
+    const { error } = await recoveryClient.auth.updateUser({ password });
+    if (error)
+      return {
+        error:
+          "Pool couldn’t save that password. Choose a different one, or ask for a new reset link.",
+      };
+    clearPendingRecoveryIdentity();
+    revocationConfirmed = await confirmRecoveryRevocation(
+      recoveryClient,
+      recoveryAccessToken,
+      options?.revocationTimeoutMs,
+    );
+    const logoutAccessToken =
+      (typeof recoveryClient.auth.getSession === "function"
+        ? (await recoveryClient.auth.getSession()).data.session?.access_token
+        : undefined) ?? recoveryAccessToken;
+    try {
+      globalSignOutError = await confirmGlobalRecoverySignOut(
+        recoveryClient,
+        logoutAccessToken,
+      );
+    } catch (err) {
+      globalSignOutError = err;
+    }
+  } finally {
+    await recoveryClient.auth.dispose();
+  }
+
+  const successReason: SessionEndReason = revocationConfirmed
+    ? "password-updated"
+    : "password-updated-agents-unconfirmed";
+
+  const sessionEnd = beginPendingSessionEnd();
+  let settled = false;
+  try {
+    const localCleanup = await clearMatchingLocalSession(
+      client,
+      recoveryUserId,
+    );
+    if (localCleanup.status === "account-switched") {
+      settled = true;
+      sessionEnd.settle(undefined);
+      if (globalSignOutError) {
+        return {
+          error: revocationConfirmed
+            ? "Your password changed, but Pool couldn’t confirm that all sessions were signed out. Another account is now signed in on this browser, so its session was left untouched."
+            : "Your password changed, but Pool couldn’t confirm that connected agents were disconnected or that all sessions were signed out. Another account is now signed in on this browser, so its session was left untouched.",
+        };
+      }
+      if (!revocationConfirmed) {
+        return {
+          error:
+            "Your password changed and your account was signed out everywhere, but Pool couldn’t confirm that connected agents were disconnected. Another account is now signed in on this browser, so its session was left untouched.",
+        };
+      }
+      return {
+        message:
+          "Your password changed and your account was signed out everywhere. Another account is now signed in on this browser, so its session was left untouched.",
+      };
+    }
+    if (localCleanup.status === "cleared") {
+      if (!globalSignOutError && !localCleanup.error) {
+        settled = true;
+        sessionEnd.settle(successReason);
+        redirect(`/sign-in?message=${successReason}`);
+      }
+      settled = true;
+      sessionEnd.settle("password-updated-signout-unconfirmed");
+      redirect("/sign-in?message=password-updated-signout-unconfirmed");
+    }
+    settled = true;
+    sessionEnd.settle(undefined);
     return {
-      error:
-        "Pool couldn’t save that password. Choose a different one, or ask for a new reset link.",
+      error: revocationConfirmed
+        ? "Your password changed, but Pool couldn’t sign you out. Sign out again before you leave this device."
+        : "Your password changed, but Pool couldn’t confirm that connected agents were disconnected or sign you out. Sign in and check Account → Connected agents, and sign out again before leaving this device.",
     };
-  const finish = beginSessionEnd("password-updated");
-  const { error: signOutError } = await client.auth
-    .signOut({ scope: "global" })
-    .finally(finish);
-  if (signOutError)
-    return {
-      error:
-        "Your password changed, but Pool couldn’t sign you out. Sign out again before you leave this device.",
-    };
-  redirect("/sign-in?message=password-updated");
+  } finally {
+    if (!settled) {
+      sessionEnd.settle("password-updated-signout-unconfirmed");
+    }
+  }
 }
 
 export async function requestEmailChange(
@@ -229,6 +492,7 @@ export async function requestEmailChange(
 }
 
 export async function signOut(switchAccount = false): Promise<AuthState> {
+  clearPendingRecoveryIdentity();
   const client = await createClient();
   await revokeCurrentDevicePushOnSignOut(client).catch(() => {});
   const finish = beginSessionEnd(switchAccount ? "switch-account" : "signed-out");
@@ -292,12 +556,22 @@ export async function confirmEmail(data: Fields): Promise<AuthState> {
     };
   }
   if (!validTokenHash(tokenHash) || !type) redirect("/auth/error");
+  clearPendingRecoveryIdentity();
   const client = await createClient();
-  const { error } = await client.auth.verifyOtp({
+  const { data: verifyData, error } = await client.auth.verifyOtp({
     token_hash: tokenHash,
     type,
   });
-  if (error || !(await verifiedUser(client))) redirect("/auth/error");
+  if (error) redirect("/auth/error");
+  const otpSession = verifyData?.session;
+  const verified = await verifiedUser(client, otpSession?.access_token);
+  if (!verified || (verifyData?.user?.id && verified.id !== verifyData.user.id))
+    redirect("/auth/error");
+  setPendingRecoveryIdentity({
+    userId: verified.id,
+    accessToken: otpSession?.access_token,
+    refreshToken: otpSession?.refresh_token,
+  });
   redirect("/reset-password");
 }
 
@@ -306,6 +580,7 @@ export async function exchangeAuthCode(input: {
   error?: string;
   next?: string;
 }) {
+  clearPendingRecoveryIdentity();
   if (input.error || !input.code || input.code.length >= 2048)
     redirect("/auth/error");
   const client = await createClient();

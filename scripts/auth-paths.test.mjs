@@ -8,6 +8,7 @@ const {
   appReturnPath,
   protectedReturnPath,
   emailLinkType,
+  signInMessage,
   validTokenHash,
 } = await import("../src/lib/auth/paths.ts");
 loader.deregister();
@@ -38,6 +39,19 @@ test("return paths stay inside /app after decoding and normalization", () => {
   assert.equal(emailLinkType("invite"), null);
   assert.equal(emailLinkType("recovery"), "recovery");
   assert.equal(emailLinkType("email_change"), "email_change");
+  assert.equal(signInMessage("signed-out"), "signed-out");
+  assert.equal(signInMessage("password-updated"), "password-updated");
+  assert.equal(
+    signInMessage("password-updated-agents-unconfirmed"),
+    "password-updated-agents-unconfirmed",
+  );
+  assert.equal(
+    signInMessage("password-updated-signout-unconfirmed"),
+    "password-updated-signout-unconfirmed",
+  );
+  assert.equal(signInMessage("email-confirmed"), "email-confirmed");
+  assert.equal(signInMessage("arbitrary-message"), null);
+  assert.equal(signInMessage(["password-updated"]), null);
   assert.equal(validTokenHash("a".repeat(64)), true);
   assert.equal(validTokenHash("pkce_" + "a".repeat(56)), true);
   assert.equal(validTokenHash("a&next=//evil.example"), false);

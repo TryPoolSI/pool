@@ -25,7 +25,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useGlobalSearchParams, usePathname } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
-import { ACCOUNT_PATH, RIDE_PLANNING_PATH } from "@/lib/auth/paths";
+import {
+  ACCOUNT_PATH,
+  CALENDAR_SYNC_PATH,
+  CONNECTED_AGENTS_AUTHORIZE_PATH,
+  CONNECTED_AGENTS_PATH,
+  RIDE_PLANNING_PATH,
+} from "@/lib/auth/paths";
 import { useSession } from "@/services/session";
 import { familyPath, useActiveFamily } from "@/services/active-family";
 import { queryClient } from "@/services/cache";
@@ -295,11 +301,17 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
     : setup;
   const detail =
     pathname === ACCOUNT_PATH ||
+    pathname === CALENDAR_SYNC_PATH ||
+    pathname === CONNECTED_AGENTS_PATH ||
+    pathname === CONNECTED_AGENTS_AUTHORIZE_PATH ||
     pathname === RIDE_PLANNING_PATH ||
     pathname === notificationPath ||
     pathname === notificationSettingsPath ||
     /^\/app\/(families|circles|rides|handoffs)\//.test(pathname);
   const backPaths: Record<string, string> = {
+    [CALENDAR_SYNC_PATH]: ACCOUNT_PATH,
+    [CONNECTED_AGENTS_PATH]: ACCOUNT_PATH,
+    [CONNECTED_AGENTS_AUTHORIZE_PATH]: CONNECTED_AGENTS_PATH,
     [RIDE_PLANNING_PATH]: ACCOUNT_PATH,
     [notificationSettingsPath]: notificationPath,
   };

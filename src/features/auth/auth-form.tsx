@@ -69,6 +69,7 @@ export function AuthForm({
   mode,
   next,
   resumeInvitation,
+  expectedUserId,
   onConfirmationSent,
 }: {
   mode:
@@ -81,6 +82,7 @@ export function AuthForm({
     | "switch-account";
   next?: string;
   resumeInvitation?: boolean;
+  expectedUserId?: string;
   // Sign-up hands over to a "check your inbox" screen instead of clearing the
   // form and leaving a message under it.
   onConfirmationSent?: (email: string) => void;
@@ -90,7 +92,8 @@ export function AuthForm({
     "sign-up": signUp,
     resend: resendConfirmation,
     recovery: requestRecovery,
-    reset: resetPassword,
+    reset: (state: AuthState, data: Fields) =>
+      resetPassword(state, data, { expectedUserId }),
     "sign-out": () => signOut(),
     "switch-account": () => signOut(true),
   };
@@ -132,6 +135,7 @@ export function AuthForm({
         fields={{
           next,
           resume_invitation: resumeInvitation ? "yes" : undefined,
+          expected_user_id: expectedUserId,
         }}
         label={labels[mode]}
         secondary={mode === "sign-out" || mode === "switch-account"}

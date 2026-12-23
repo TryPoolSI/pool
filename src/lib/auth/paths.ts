@@ -2,6 +2,9 @@ import { parseRideReuse, rideReusePath, unavailableRideReusePath } from "../ride
 
 export const ACCOUNT_PATH = "/app/account";
 export const CALENDAR_SYNC_PATH = "/app/account/calendar";
+export const CONNECTED_AGENTS_PATH = "/app/account/connected-agents";
+export const CONNECTED_AGENTS_AUTHORIZE_PATH =
+  "/app/account/connected-agents/authorize";
 export const RIDE_PLANNING_PATH = "/app/account/ride-planning";
 export const INVITATIONS_PATH = "/app/invitations";
 export const INVITATION_SIGN_IN = "/sign-in?next=/app/invitations";
@@ -33,6 +36,22 @@ export function appReturnPath(value: unknown): string {
   return "/app";
 }
 
+export const SIGN_IN_MESSAGES = [
+  "signed-out",
+  "password-updated",
+  "password-updated-agents-unconfirmed",
+  "password-updated-signout-unconfirmed",
+  "email-confirmed",
+] as const;
+export type SignInMessage = (typeof SIGN_IN_MESSAGES)[number];
+
+export function signInMessage(value: unknown): SignInMessage | null {
+  return typeof value === "string" &&
+    (SIGN_IN_MESSAGES as readonly string[]).includes(value)
+    ? (value as SignInMessage)
+    : null;
+}
+
 export function emailLinkType(
   value: unknown,
 ): "signup" | "recovery" | "email_change" | null {
@@ -55,6 +74,13 @@ export function protectedReturnPath(
     const draft = parseRideReuse(params);
     if (draft.kind === "reuse") return rideReusePath(draft.mode, draft.source);
     if (draft.kind === "unavailable") return unavailableRideReusePath;
+  }
+  if (pathname === CONNECTED_AGENTS_AUTHORIZE_PATH) {
+    const req = params.req;
+    if (typeof req === "string" && /^[a-f0-9]{64}$/.test(req)) {
+      return appReturnPath(`${pathname}?req=${req}`);
+    }
+    return appReturnPath(pathname);
   }
   const names =
     pathname === "/app/rides/new"

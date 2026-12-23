@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { test } from "node:test";
-import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
+import { readFile, mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -28,6 +28,8 @@ test("web shell supports direct app routes without leaking data or masking missi
   try {
     for (const route of [
       "/",
+      "/sign-in",
+      "/app/account/connected-agents/authorize",
       "/app",
       "/app/rides/123",
       "/auth/confirm?token_hash=private",
@@ -36,6 +38,11 @@ test("web shell supports direct app routes without leaking data or masking missi
       const response = await fetch(origin + route);
       assert.equal(response.status, 200);
       assert.match(response.headers.get("cache-control"), /private.*no-store/);
+      assert.equal(response.headers.get("x-frame-options"), "DENY");
+      assert.equal(
+        response.headers.get("content-security-policy"),
+        "frame-ancestors 'none'",
+      );
       assert.equal(await response.text(), '<div id="root"></div>');
     }
     for (const route of [
@@ -115,6 +122,18 @@ test("web CLI serves dist by default and accepts an explicit path with spaces", 
   }
   await expectCliAssets(workspace, [], "Default web export");
   await expectCliAssets(workspace, [alternate], "Disposable web export");
+});
+
+test("vercel.json configures anti-clickjacking headers while preserving deployment settings", async () => {
+  const raw = await readFile(new URL("../vercel.json", import.meta.url), "utf8");
+  const config = JSON.parse(raw);
+  assert.equal(config.git?.deploymentEnabled, true);
+  assert.equal(config.ignoreCommand, 'test "$VERCEL_GIT_COMMIT_REF" != "main"');
+  const rule = config.headers?.find((entry) => entry.source === "/(.*)");
+  assert.ok(rule, "Missing catch-all header rule in vercel.json");
+  const map = new Map(rule.headers.map((h) => [h.key.toLowerCase(), h.value]));
+  assert.equal(map.get("x-frame-options"), "DENY");
+  assert.equal(map.get("content-security-policy"), "frame-ancestors 'none'");
 });
 
 test("web CLI rejects an empty directory and excess arguments", async () => {

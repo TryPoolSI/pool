@@ -1,5 +1,9 @@
 import { useWindowDimensions } from "react-native";
-import { CALENDAR_SYNC_PATH, RIDE_PLANNING_PATH } from "@/lib/auth/paths";
+import {
+  CALENDAR_SYNC_PATH,
+  CONNECTED_AGENTS_PATH,
+  RIDE_PLANNING_PATH,
+} from "@/lib/auth/paths";
 import * as UI from "@/ui/elements";
 import { CommandForm, Fields } from "@/ui/command-form";
 import Link from "@/ui/link";
@@ -82,6 +86,16 @@ export default function Account() {
         </UI.Paragraph>
         <Link className="text-link" href={CALENDAR_SYNC_PATH}>
           Calendar sync settings
+        </Link>
+      </UI.Section>
+
+      <UI.Section style={cardStyle}>
+        <UI.Heading2>Connected agents</UI.Heading2>
+        <UI.Paragraph style={{ marginTop: 0 }}>
+          Manage expiring, read-only schedule connections and review recent access.
+        </UI.Paragraph>
+        <Link className="text-link" href={CONNECTED_AGENTS_PATH}>
+          Connected agents
         </Link>
       </UI.Section>
 
